@@ -947,6 +947,10 @@ h1.long {
 [data-stage="play"] :is(header, .detail, .wheelFoot) {
   opacity: 0;
 }
+/* coming from the original: out of the way at once */
+[data-stage="boot"] :is(header, .detail, .wheelFoot) {
+  transition-duration: 0.15s;
+}
 header,
 .detail,
 .wheelFoot {
@@ -984,10 +988,26 @@ header {
 [data-stage="boot"][data-slow] :is(header, .detail) {
   opacity: 1;
   transform: none;
+  transition-duration: 0.9s;
 }
 [data-stage="boot"][data-slow] #boot {
   left: 28.5%;
   width: min(34svh, 26vw);
+}
+/* Coming back: header and text stay, the wheel goes up around the mark. Until
+   hub3d.js knows the exact place of the hub, --hub-* are good estimates. */
+[data-again]:is([data-stage="boot"], [data-stage="play"]) :is(header, .detail, .wheelFoot) {
+  opacity: 1;
+  transform: none;
+}
+[data-again][data-stage] #boot {
+  left: var(--hub-x, 31.5%);
+  top: var(--hub-y, 45.7svh);
+  width: var(--hub-w, min(14.1svh, 10.5vw));
+  box-shadow: 0 0 0 min(0.3svh, 0.25vw) #d5e3ea;
+}
+[data-again] #scene {
+  transition-duration: 0.45s;
 }
 
 /* ---- form --------------------------------------------------------------------------------------- */
@@ -1229,6 +1249,11 @@ footer button {
   [data-stage="boot"][data-slow] #boot {
     left: 50%;
     top: 30svh;
+  }
+  [data-again][data-stage] #boot {
+    left: var(--hub-x, 50%);
+    top: var(--hub-y, 31.9svh);
+    width: var(--hub-w, min(7.7svh, 18vw));
   }
 }
 @media (max-width: 660px) {

@@ -169,11 +169,11 @@
               t -= plaza * mix(9.0, 1.0, night) * exp(-away * 0.5);
               vec2 s = gl_FragCoord.xy / uRes;
               s.x = 1.0 - s.x;
-              float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).b, smear = 0.003 + 0.030 * smoothstep(0.0, 14.0, away);
+              float j = textureLod(uNoise, gl_FragCoord.xy / 256.0, 0.0).b, smear = 0.003 + 0.030 * smoothstep(0.0, 14.0, away);
               vec4 sum = vec4(0.0);
               for (int i = 0; i < 9; i++) {
                 float k = (float(i) + j) / 9.0 * 2.0 - 1.0;
-                vec4 r = texture2D(uRefl, clamp(s + vec2(fract(float(i) * 0.618 + j) - 0.5, k) * vec2(0.35, 1.0) * smear, vec2(0.002), vec2(0.998)));
+                vec4 r = textureLod(uRefl, clamp(s + vec2(fract(float(i) * 0.618 + j) - 0.5, k) * vec2(0.35, 1.0) * smear, vec2(0.002), vec2(0.998)), 0.0);
                 sum += vec4(min(r.rgb, vec3(8.0)), step(0.0005, r.a));
               }
               sum /= 9.0;

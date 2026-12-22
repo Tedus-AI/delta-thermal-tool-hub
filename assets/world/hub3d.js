@@ -127,14 +127,14 @@
   const spot = { left: 0, top: 0 }; // the stage, in the picture
   let rest = null, // resting place of the exhibit
     shown = null; // eases towards it when only the text has changed
-  function measure(snap = true) {
-    if (!world) return;
+  // where the wheel belongs, from the page alone
+  function locate() {
     const W = root.clientWidth,
       tall = upright.matches,
       s = stage.getBoundingClientRect(),
       p = pad.getBoundingClientRect(),
       lift = tall ? scrollY : 0;
-    if (!s.width) return;
+    if (!s.width) return false;
     // as high as the page, in steps: a longer text must not resize the picture
     if (!tall) canvas.style.height = "";
     else {
@@ -158,7 +158,6 @@
       ey: p.top + lift + p.height * 0.5,
       er: Math.max(24, Math.min(p.width / 2.45, p.height / 2.5)),
     };
-    if (snap || !shown) shown = { ...rest };
     Object.assign(place, {
       W,
       H: canvas.clientHeight || innerHeight,
@@ -168,6 +167,11 @@
       k,
       stacked: tall,
     });
+    return true;
+  }
+  function measure(snap = true) {
+    if (!world || !locate()) return;
+    if (snap || !shown) shown = { ...rest };
     measureLabels();
   }
   let labels = []; // half widths, to keep the labels on the screen
@@ -446,10 +450,22 @@
   });
 
   // ---- entrance ------------------------------------------------------------------------------------------------------------------
+  // The first time the camera starts close to the mark. Later (reloading, coming
+  // from the original) the text stays and the wheel goes up where it stands.
   let intro = null;
+  const NEAR = 0.86; // the short entrance begins at this part of the way
+  function markHub() {
+    if (!locate()) return;
+    const e = NEAR,
+      size = (2 * 2.12 * place.k * 70) / lerp(17, 70, e); // as TW.createWorld's pose()
+    root.style.setProperty("--hub-x", lerp(place.W / 2, place.hx, e).toFixed(1) + "px");
+    root.style.setProperty("--hub-y", (lerp(place.view * 0.47, place.hy, e) - lift()).toFixed(1) + "px");
+    root.style.setProperty("--hub-w", size.toFixed(1) + "px");
+  }
   function begin(full) {
     intro = {
-      t: full ? 0 : 2.3,
+      t: 0,
+      full,
       rate: 1,
       placed: false,
       flown: false,
@@ -465,16 +481,30 @@
     // The city, harbour and ridge rise out of the sea a moment later; the Delta
     // building is there from the first picture on.
     const name = root.dataset.backdrop;
-    if (name === "none" || (name === "delta" && world.photo.ready)) {
+    if (!full || name === "none" || (name === "delta" && world.photo.ready)) {
       intro.placed = true;
       setPlace();
       world.photo.settle();
+      if (!full) world.places.settle();
     }
     act(0);
   }
   function act(dt) {
     const I = intro;
     I.t += dt * I.rate;
+    if (!I.full) {
+      world.shot.t = lerp(NEAR, 1, smooth(0.2, 1.9, I.t));
+      world.shot.soft = 1;
+      world.state.build = smooth(0.1, 1.7, I.t);
+      if (!I.flown && I.t > 0.8) {
+        I.flown = true;
+        world.show.wantReady = 1;
+        world.show.select(current);
+      }
+      if (I.t > 0.95) root.dataset.stage = "live"; // the labels follow their cabins
+      if (I.t > 2) finish();
+      return;
+    }
     // the camera backs off at a steady perceived speed
     const u = smooth(0.5, 3.7, I.t),
       e = u * u * (3 - 2 * u) * 0.35 + u * 0.65;
@@ -701,6 +731,8 @@
     const mine = ++session;
     if (running) return;
     root.dataset.stage = "boot";
+    const again = "again" in root.dataset;
+    if (again) markHub();
     const slow = setTimeout(() => root.toggleAttribute("data-slow", true), 2600);
     try {
       making ||= make();
@@ -735,12 +767,10 @@
     target = current;
     said = null;
     placeName = null;
-    let full = true;
     try {
-      full = !sessionStorage.getItem("hubEntered");
       sessionStorage.setItem("hubEntered", "1");
     } catch {}
-    begin(full);
+    begin(!again);
     preview();
     for (const el of [pad, stage, pad.parentElement]) sizes.observe(el);
     pace.reset();
@@ -756,6 +786,7 @@
     session++;
     if (!running) return;
     running = false;
+    root.dataset.again = "";
     cancelAnimationFrame(raf);
     setThermalOff();
     sizes.disconnect();

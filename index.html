@@ -94,7 +94,9 @@
           const gl = document
             .createElement("canvas")
             .getContext("webgl2", { failIfMajorPerformanceCaveat: true });
-          gpu = !!gl?.getExtension("EXT_color_buffer_float");
+          gpu = ["EXT_color_buffer_float", "EXT_color_buffer_half_float"].some(
+            (name) => gl?.getExtension(name),
+          );
           gl?.getExtension("WEBGL_lose_context")?.loseContext();
         } catch {
           gpu = false;
@@ -112,6 +114,11 @@
         on("css-classic", name === "classic");
         on("css-3d", name === "3d");
       }
+      // The long entrance of the 3D version is for the first visit only.
+      try {
+        if (sessionStorage.getItem("hubEntered"))
+          document.documentElement.dataset.again = "";
+      } catch {}
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
