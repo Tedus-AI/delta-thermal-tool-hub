@@ -21,10 +21,11 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Prepare site
         run: |
-          node --check app.js
-          node --check catalog.js
+          for f in app.js catalog.js assets/tetra.js assets/world/*.js; do node --check "$f"; done
           mkdir public
           cp -r index.html app.js catalog.js style.css assets public/
+          # cache stamp of the local scripts and styles
+          sed -i "s/__V__/${GITHUB_SHA::8}/g" public/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
