@@ -687,7 +687,8 @@ function mountTetra() {
       $("tetra").parentElement.classList.add("is-3d");
       reduce.addEventListener?.("change", () => (ctrl.state.playing = !reduce.matches));
     })
-    .catch(() => {}); // no WebGL / offline: keep the flat logo
+    // no WebGL / offline: keep the flat logo, try again the next time
+    .catch(() => (tetraMounted = false));
 }
 
 $("blur-reset").addEventListener("click", () => {

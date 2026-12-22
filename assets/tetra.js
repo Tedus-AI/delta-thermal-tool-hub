@@ -21,7 +21,12 @@
   const BLUE = "#0a84d8";
   let threePromise = null;
   const loadThree = () =>
-    (threePromise ||= import(THREE_LOCAL).catch(() => import(THREE_CDN)));
+    (threePromise ||= import(THREE_LOCAL)
+      .catch(() => import(THREE_CDN))
+      .catch((error) => {
+        threePromise = null; // the next call tries again
+        throw error;
+      }));
 
   // ---- geometry: rounded regular tetrahedron, edge length 1 --------------
   function buildGeometry(THREE, r) {
