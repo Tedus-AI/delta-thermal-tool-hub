@@ -21,7 +21,7 @@
       el: 41,
       disc: 0,
       cloudLit: "#ffffff",
-      cloudShade: "#a9c9e2",
+      cloudShade: "#9dbcd6",
       cloud: 0.6,
       haze: "#d8ebf6",
       water: "#1d5f86",
@@ -152,30 +152,47 @@
       c += uGlow * (0.34 * pow(s, 7.0) * exp(-h * 5.5) + 0.42 * pow(s, 48.0) * exp(-h * 2.0));
       return c;
     }
-    float cloudField(vec2 p, float el) {
-      vec2 w = texture2D(uNoise, p * 0.35).rg - 0.5;
-      float n = skyFbm(p + w * 0.14);
-      // cumulus sit in a band above the horizon and thin out towards the zenith
+    // Above 0 there is cloud. s = azimuth and height as seen, in radians.
+    float cloudField(vec2 s, float el) {
+      // clouds sit in a band above the horizon and thin out towards the zenith
       float band = smoothstep(0.015, 0.09, el) * (1.0 - smoothstep(0.30, 0.62, el));
-      return n - mix(0.76, 0.47, band * uCloud / 0.62);
+      float drift = uTime * 0.0009, n = 0.0;
+      if (uDuskness < 1.0) {
+        // cumulus: wide shapes built from billows that are as high as wide
+        vec2 p = vec2(s.x * 0.40 + drift, s.y * 0.95 + 0.13), q = s + vec2(drift * 2.5, 0.0);
+        vec2 w = texture2D(uNoise, p * 0.35).rg - 0.5;
+        float shape = textureLod(uNoise, p + w * 0.12, 2.5).r;
+        float puff = texture2D(uNoise, q * 0.85 + w * 0.10).g, fine = texture2D(uNoise, q * 2.6 + w * 0.2).a;
+        puff = puff * 2.0 - 1.0;
+        n = shape * 0.62 + sqrt(puff * puff + 0.012) * 0.27 + fine * 0.13 - mix(0.70, 0.415, band * uCloud / 0.62);
+      }
+      if (uDuskness > 0.0) {
+        // dusk draws them out into long bands
+        vec2 k = mix(vec2(0.42, 1.25), vec2(0.17, 2.1), uDuskness), p = vec2(s.x * k.x + drift, s.y * k.y + 0.13);
+        vec2 w = texture2D(uNoise, p * 0.35).rg - 0.5;
+        n = mix(n, skyFbm(p + w * 0.14) - mix(0.76, 0.47, band * uCloud / 0.62), uDuskness);
+      }
+      return n;
     }
     // rgb = colour, a = cloud cover
     vec4 skyClouds(vec3 d) {
       float el = d.y / max(length(d.xz), 1e-3);
       if (el < 0.0) return vec4(0.0);
-      float az = atan(d.x, -d.z);
-      // dusk pulls the cumulus out into long bands
-      vec2 k = mix(vec2(0.42, 1.25), vec2(0.17, 2.1), uDuskness);
-      vec2 p = vec2(az * k.x + uTime * 0.0009, el * k.y + 0.13);
-      float n = cloudField(p, el);
+      vec2 s = vec2(atan(d.x, -d.z), el);
+      float n = cloudField(s, el);
       float cover = smoothstep(0.0, 0.16, n);
       if (cover <= 0.0) return vec4(0.0);
-      vec2 toSun = normalize(vec2(atan(uSun.x, -uSun.z) - az, max(uSun.y, 0.02) - d.y) + 1e-4);
-      float n2 = cloudField(p + toSun * k * 0.055, el);
-      float light = clamp(0.52 + (n - n2) * 5.0 + (0.12 - n) * 0.9, 0.0, 1.0);
+      // light from the side of the sun, as it lies across the line of sight
+      vec3 r = normalize(vec3(-d.z, 0.0, d.x));
+      vec2 toSun = normalize(vec2(dot(uSun, r), dot(uSun, cross(r, d))) + 1e-4);
+      float n2 = cloudField(s + toSun * 0.055, el), light = 0.52 + (n - n2) * 5.0 + (0.12 - n) * 0.9;
+      if (uDuskness < 1.0) {
+        float n3 = cloudField(s + toSun * 0.018, el);
+        light = mix(0.58 + (n - n2) * 3.4 + (n - n3) * 4.6 - max(n - 0.10, 0.0) * 1.1, light, uDuskness);
+      }
+      light = clamp(light, 0.0, 1.0);
       vec3 c = mix(uCloudShade, uCloudLit, light);
-      float s = max(dot(d, uSun), 0.0);
-      c += uGlow * pow(s, 14.0) * (0.55 + 0.9 * (1.0 - cover)) * uDisc;
+      c += uGlow * pow(max(dot(d, uSun), 0.0), 14.0) * (0.55 + 0.9 * (1.0 - cover)) * uDisc;
       return vec4(c, cover * 0.94);
     }
     vec3 starLayer(vec3 d, float scale, float density) {

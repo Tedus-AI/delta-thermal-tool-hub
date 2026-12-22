@@ -61,7 +61,7 @@
   outline-offset: 2px;
 }
 /* a full header: the switch sits just below it */
-@media (max-width: 720px) {
+@media (max-width: 540px) {
   .ui-switch {
     position: absolute;
     top: calc(100% + 10px);

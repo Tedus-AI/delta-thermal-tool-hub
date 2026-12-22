@@ -809,8 +809,15 @@
     const balloonU = { ...sky.U };
     const balloonGeo = envelope;
     const basket = new kit.Parts()
-      .add(kit.box(0.2, 0.17, 0.2, 0.02), { c: "#9a6b3f", r: 0.9, m: 0, t: 24 }, { p: [0, -1.86, 0] })
-      .geometry();
+      .add(kit.box(0.25, 0.19, 0.25, 0.03), { c: "#9a6b3f", r: 0.9, m: 0, t: 24 }, { p: [0, -1.74, 0] })
+      .add(kit.box(0.27, 0.035, 0.27, 0.01), { c: "#5f4128", r: 0.8, m: 0, t: 24 }, { p: [0, -1.64, 0] })
+      .add(kit.box(0.11, 0.06, 0.11, 0.015), { c: "#dfe5e9", r: 0.3, m: 0.7, t: 118 }, { p: [0, -1.4, 0] });
+    for (const x of [-1, 1])
+      for (const z of [-1, 1])
+        basket.add(kit.box(0.026, 0.42, 0.026, 0.004), { c: "#6d5a48", r: 0.9, m: 0, t: 26 }, {
+          p: [x * 0.125, -1.44, z * 0.125],
+          r: [z * -0.07, 0, x * 0.07],
+        });
     const balloons = new THREE.InstancedMesh(
       balloonGeo,
       new THREE.ShaderMaterial({
@@ -834,11 +841,13 @@
           varying vec3 vL, vN, vW, vA, vB, vC;
           varying float vFire;
           void main() {
-            float a = atan(vL.z, vL.x) / 6.2831853 * 16.0;
-            float gore = floor(a), f = abs(fract(a) - 0.5);
-            float band = smoothstep(0.12, 0.14, vL.y + 0.10 * abs(fract(a * 0.5) - 0.5)) - smoothstep(0.52, 0.54, vL.y);
-            vec3 base = mix(mod(gore, 2.0) < 0.5 ? vA : vB, vC, band);
-            base *= 1.0 - 0.16 * smoothstep(0.42, 0.5, f);
+            // 16 gores in two colours and a belt; every edge is one pixel soft
+            float a = atan(vL.z, vL.x) / 6.2831853 * 8.0;
+            float wa = max(fwidth(vL.x), fwidth(vL.z)) / max(length(vL.xz), 0.05) * 1.3, wy = fwidth(vL.y) + 0.004;
+            float zig = abs(fract(a) - 0.5), y = vL.y + 0.10 * zig;
+            float band = smoothstep(0.13 - wy, 0.13 + wy, y) - smoothstep(0.53 - wy, 0.53 + wy, vL.y);
+            vec3 base = mix(mix(vA, vB, smoothstep(-wa, wa, zig - 0.25)), vC, band);
+            base *= 1.0 - 0.16 * smoothstep(0.05 + wa, wa * 0.5, abs(zig - 0.25)) * smoothstep(0.5, 0.1, wa);
             vec3 N = normalize(vN), v = normalize(cameraPosition - vW);
             float ndl = clamp(dot(N, uKey), 0.0, 1.0);
             vec3 amb = mix(uHor * 0.4 + uWater * 0.2, uMid * 0.6 + uTop * 0.25 + uHor * 0.15, N.y * 0.5 + 0.5);
@@ -857,7 +866,7 @@
       }),
       FLEET.length,
     );
-    const baskets = new THREE.InstancedMesh(basket, kit.surface(), FLEET.length);
+    const baskets = new THREE.InstancedMesh(basket.geometry(), kit.surface(), FLEET.length);
     {
       const col = (k) => {
         const a = new Float32Array(FLEET.length * 3);

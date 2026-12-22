@@ -12,6 +12,7 @@
   const W = 1600,
     H = 1000,
     SIGN = 105, // top of the letters on the building
+    MARK = [842, 117], // middle of the sign
     PLAZA = 0.885; // where the paving starts, from the top of the picture
   const FILES = ["day", "dusk", "night"].flatMap((p) => [`delta-${p}`, `delta-${p}-lights`]);
 
@@ -239,7 +240,36 @@
     }
 
     // ---- where the picture lies on the screen ----
-    function fit(L, cam) {
+    // During the entrance the building is a thing that stands this far behind the
+    // wheel: it shrinks and drifts as the camera backs off, less than the wheel does.
+    const BEHIND = 90;
+    function seen(f, r, cam) {
+      const far = cam.dist + BEHIND,
+        m = (r.dist + BEHIND) / far;
+      return {
+        m,
+        x: cam.hx + (f.x - r.hx) * m,
+        y: cam.horizon + ((cam.now - r.now) * r.scale * r.dist) / far + (f.y - r.horizon) * m,
+      };
+    }
+    // It begins with the sign in the open space beside the hub, or above it.
+    function approach(f, L, cam) {
+      const a = cam.start,
+        from = seen(f, cam.rest, a),
+        now = seen(f, cam.rest, cam),
+        px = f.s * from.m,
+        hub = 3.25 * a.scale,
+        side = L.W / 2 - hub;
+      let x = L.W - side / 2 - MARK[0] * px,
+        y = 0;
+      if (side < 330 * px) {
+        x = a.hx - MARK[0] * px;
+        y = Math.min(0, Math.max(a.hy - hub, 0) / 2 - MARK[1] * px);
+      }
+      const k = (cam.swing * now.m) / from.m;
+      return { s: f.s * now.m, x: now.x + (x - from.x) * k, y: now.y + (y - from.y) * k, level: f.level };
+    }
+    function fit(L, { rest: cam }) {
       const ground = (y) => cam.horizon + (cam.now - y) * cam.scale * 1.05;
       // In low windows the picture gets a little smaller, on the same ground line,
       // so that the header does not cover the sign.
@@ -279,8 +309,9 @@
       mesh.visible = k > 0;
       podium.visible = k > 0;
       if (!k) return;
-      const f = fit(L, cam),
-        e = k * k * (3 - 2 * k);
+      let f = fit(L, cam);
+      if (cam.dist < cam.rest.dist) f = approach(f, L, cam);
+      const e = k * k * (3 - 2 * k);
       material.blendAlpha = e;
       material.depthTest = k === 1;
       U.uStand.value = stand;

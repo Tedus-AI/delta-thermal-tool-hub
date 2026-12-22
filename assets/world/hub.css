@@ -1231,7 +1231,7 @@ footer button {
     top: 30svh;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 660px) {
   header {
     padding: 0 max(10px, 4.2vw);
     gap: 8px;
@@ -1321,8 +1321,34 @@ footer button {
     margin-top: 6px;
     line-height: 1.5;
   }
+  /* arrows on both sides of the exhibit: beside the text there is no room */
+  .tool-nav {
+    grid-row: 1;
+    justify-self: stretch;
+    align-self: center;
+    margin: 0;
+    pointer-events: none;
+  }
+  .nav {
+    justify-content: space-between;
+  }
+  .nav button {
+    width: 42px;
+    height: 42px;
+    pointer-events: auto;
+  }
   .actions {
     margin-top: 10px;
+    gap: 8px 10px;
+  }
+  #launch {
+    padding: 8px 20px;
+    font-size: 15px;
+  }
+  #thermal {
+    gap: 7px;
+    padding: 7px 13px 7px 8px;
+    font-size: 13px;
   }
   .wheelFoot {
     bottom: 3px;
@@ -1332,7 +1358,51 @@ footer button {
     font-size: 11.5px;
   }
 }
-@media (max-width: 720px) {
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) and (max-width: 720px) {
+  .actions {
+    column-gap: 6px;
+  }
+  #launch {
+    padding-inline: 15px;
+  }
+  #thermal {
+    padding-right: 11px;
+  }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) and (max-width: 620px) {
+  .detail {
+    grid-template-rows: minmax(72px, 1fr) auto auto;
+    padding-bottom: 8px;
+  }
+  #en {
+    font-size: 12.5px;
+  }
+  #summary {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .actions {
+    margin-top: 8px;
+  }
+  #fig,
+  .category {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  #fig {
+    margin-right: 8px;
+  }
+  h1 {
+    font-size: 22px;
+  }
+  /* the round thermal sample says enough; the name stays for screen readers */
+  #thermal {
+    gap: 0;
+    padding: 6px;
+    font-size: 0;
+  }
+}
+@media (max-width: 540px) {
   .settings-panel {
     top: calc(100% + 8px); /* covers the version switch */
   }

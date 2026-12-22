@@ -771,6 +771,7 @@ async function setVersion(name, persist) {
     if (turn === versionTurn) await Hub3D.open();
   } catch (error) {
     if (turn !== versionTurn) return;
+    console.error(error); // the note only says that it did not work
     leave3D(
       error.message.includes("WebGL")
         ? "這個瀏覽器無法使用 WebGL 2，已改用原版。"

@@ -148,24 +148,34 @@
       EYE = 5,
       HERO_DEPTH = 40;
     const cam = { yaw: YAW, height: EYE, dist: DIST, px: 0, py: 0 };
-    // intro: 0 = close to the tetrahedron, 1 = final view
-    const shot = { t: 1, hx: 0, hy: 0 };
+    // entrance: t 0 = close to the tetrahedron, 1 = final view;
+    // soft 0 = the backdrop is in focus, 1 = blurred as chosen
+    const shot = { t: 1, soft: 1 },
+      SWING = 0.72;
+
+    // Where the hub and the horizon are on the screen at `e` of the way.
+    function pose(e, out) {
+      const L = layout;
+      out.dist = TW.lerp(17, DIST, e);
+      out.scale = (L.k * DIST) / out.dist; // px per unit in the wheel's plane
+      out.hx = TW.lerp(L.W / 2, L.hx, e);
+      out.hy = TW.lerp((L.view ?? L.H) * 0.47, L.hy, e);
+      out.now = TW.lerp(HUB_Y - 0.4, EYE, e * e) + cam.py * 0.55 * e;
+      out.horizon = out.hy + (HUB_Y - out.now) * out.scale; // css px from the top
+      out.swing = Math.sin(SWING * (1 - e)) / Math.sin(SWING);
+      return out;
+    }
+    cam.rest = {}; // the end and the beginning of the way: photo.js needs them
+    cam.start = {};
 
     function setCamera() {
       const L = layout,
-        near = camera.near;
-      const e = shot.t,
-        dist = TW.lerp(17, DIST, e),
-        yaw = cam.yaw + TW.lerp(-0.72, 0, e) + cam.px * 0.055 * e,
-        height = TW.lerp(HUB_Y - 0.4, EYE, e * e) + cam.py * 0.55 * e;
-      const scale = (L.k * DIST) / dist; // px per unit in the wheel's plane
-      const hx = TW.lerp(L.W / 2, L.hx, e),
-        hy = TW.lerp((L.view ?? L.H) * 0.47, L.hy, e);
-      cam.dist = dist;
-      cam.scale = scale;
-      cam.hx = hx;
-      cam.hy = hy;
-      cam.now = height;
+        near = camera.near,
+        e = shot.t;
+      pose(1, cam.rest);
+      pose(0, cam.start);
+      const { dist, scale, hx, hy, now: height } = pose(e, cam),
+        yaw = cam.yaw - SWING * (1 - e) + cam.px * 0.055 * e;
       cam.nowYaw = yaw;
       camera.position.set(-Math.sin(yaw) * dist, height, Math.cos(yaw) * dist);
       camera.rotation.set(0, -yaw, 0);
@@ -183,7 +193,6 @@
         camera.far,
       );
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      cam.horizon = hy + rise * scale; // css px from the top
     }
     // World point that appears at css pixel (x, y), `depth` units ahead.
     function place(x, y, depth, out) {
@@ -328,7 +337,7 @@
         places?.settle();
         envPhase = -1;
       }
-      const blurAim = placeName === "none" ? 0 : state.blur;
+      const blurAim = placeName === "none" ? 0 : state.blur * shot.soft;
       blurNow = blurNow < 0 || !state.moving ? blurAim : blurNow + (blurAim - blurNow) * (1 - Math.exp(-dt * 9));
 
       if (envPhase !== sky.state.phase) {

@@ -462,6 +462,14 @@
       finish();
       return;
     }
+    // The city, harbour and ridge rise out of the sea a moment later; the Delta
+    // building is there from the first picture on.
+    const name = root.dataset.backdrop;
+    if (name === "none" || (name === "delta" && world.photo.ready)) {
+      intro.placed = true;
+      setPlace();
+      world.photo.settle();
+    }
     act(0);
   }
   function act(dt) {
@@ -472,6 +480,7 @@
       e = u * u * (3 - 2 * u) * 0.35 + u * 0.65;
     world.shot.t = (Math.pow(70 / 17, e) - 1) / (70 / 17 - 1);
     world.state.build = smooth(0.6, 3.4, I.t);
+    world.shot.soft = smooth(1.5, 3.2, I.t); // the focus moves from the backdrop to the wheel
     if (!I.placed && I.t > 0.8) {
       I.placed = true;
       setPlace();
@@ -491,7 +500,7 @@
   function finish() {
     if (!intro.placed) setPlace();
     intro = null;
-    world.shot.t = world.state.build = 1;
+    world.shot.t = world.shot.soft = world.state.build = 1;
     world.show.wantReady = 1;
     world.show.select(current);
     if (reduce.matches) world.show.settle();
