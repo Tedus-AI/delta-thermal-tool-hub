@@ -418,17 +418,19 @@
       spotMat.uniforms.uAt.value.set(x / width, y / height);
       spotMat.uniforms.uPx.value.set(1 / width, 1 / height);
       pass(spotMat, spotRT);
-      if (!pbo) {
-        pbo = gl.createBuffer();
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ);
-      }
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, (pbo ||= gl.createBuffer()));
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ); // fresh memory: Chrome then reads it without waiting
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       return spotValue;
+    }
+    // nobody is looking: the next reading must not start with an old value
+    function forgetSpot() {
+      if (fence) gl.deleteSync(fence);
+      fence = spotValue = null;
+      return null;
     }
 
     // every pass once, for compiling ahead of time
@@ -438,7 +440,7 @@
       return s;
     };
     return {
-      back, main, plate, plateMat, final, finalMat, resize, defocus, bloom, present, spot, pass,
+      back, main, plate, plateMat, final, finalMat, resize, defocus, bloom, present, spot, forgetSpot, pass,
       chain: line(blurMat, fillMat, downMat, upMat, spotMat),
       screen: line(finalMat),
     };

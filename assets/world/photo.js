@@ -72,16 +72,12 @@
       g.scale(0.2, 0.2);
       const v = (t) => Math.round(TW.unitT(t) * 255),
         ink = (d, n) => `rgb(${v(d)},${v(n)},0)`;
+      // a clear sky is cold, also around the glow of the sun
       const air = g.createLinearGradient(0, 0, 0, 720);
       air.addColorStop(0, ink(-9, -19));
       air.addColorStop(1, ink(11, -4));
       g.fillStyle = air;
       g.fillRect(0, 0, W, H);
-      const sun = g.createRadialGradient(1387, 120, 0, 1387, 120, 300);
-      sun.addColorStop(0, `rgba(${v(74)},${v(-19)},0,.95)`);
-      sun.addColorStop(1, `rgba(${v(4)},${v(-14)},0,0)`);
-      g.fillStyle = sun;
-      g.fillRect(1087, 0, 513, 420);
       for (const [x, y, w, h, d, n] of [
         [40, 400, 390, 320, 30, 18],
         [20, 380, 430, 30, 39, 15],

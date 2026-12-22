@@ -298,7 +298,7 @@
     // ---- thermal camera ------------------------------------------------------------------------------
     const lens = {
       x: 0, y: 0, tx: 0, ty: 0, r: 92, on: 0, want: 0, enabled: true, seen: false,
-      full: 0, fullWant: 0, fx: 0, fy: 0, value: null, at: 0,
+      full: 0, fullWant: 0, fx: 0, fy: 0, value: null,
     };
     function pointer(x, y) {
       lens.tx = x;
@@ -484,8 +484,10 @@
       );
       post.present(null);
       // spot meter: at the lens, or at the pointer in the full view
-      if ((lens.on > 0.3 || lens.full > 0.5) && lens.seen && ++lens.at % 3 === 0)
-        lens.value = post.spot(lens.x * ratio, (H - lens.y) * ratio);
+      lens.value =
+        lens.seen && (lens.on > 0.02 || lens.full > 0.02)
+          ? post.spot(lens.x * ratio, (H - lens.y) * ratio)
+          : post.forgetSpot();
     }
 
     // Compile all shaders in the background, so that nothing stutters later.

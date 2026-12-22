@@ -617,6 +617,8 @@
       if (el.shift !== shift) el.style.setProperty("--shift", (el.shift = shift) + "px");
     }
   }
+  let degrees = null, // on the label
+    readAt = 0;
   function warm(dt, now) {
     const L = world.lens,
       full = isThermal(),
@@ -637,8 +639,14 @@
     }
     const read = L.value !== null && ((L.on > 0.5 && own.lens) || (full && active));
     probe.classList.toggle("on", read);
-    if (read) {
-      const text = L.value.toFixed(1);
+    if (!read) degrees = null;
+    else {
+      // calm digits on an even surface, but no delay over an edge
+      if (degrees === null || Math.abs(L.value - degrees) > 1.5 || now - readAt > 120) {
+        degrees = L.value;
+        readAt = now;
+      }
+      const text = degrees.toFixed(1).replace("-", "−");
       if (probe.firstElementChild.textContent !== text) probe.firstElementChild.textContent = text;
       const r = full ? 18 : L.r * 0.74,
         top = L.y - lift(),
