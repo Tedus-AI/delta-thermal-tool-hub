@@ -77,6 +77,48 @@
       }
       applyBlur(blurPct);
       addEventListener("resize", () => applyBlur(blurPct));
+
+      // Two versions of the same hub: "3d" and the original, "classic".
+      // ?ui=classic or ?ui=3d wins over the remembered choice. On a computer
+      // without a usable GPU the original comes first.
+      let gpu = true;
+      const version = (() => {
+        const picked = [];
+        try {
+          picked.push(new URLSearchParams(location.search).get("ui"));
+          picked.push(localStorage.getItem("hubVersion"));
+        } catch {}
+        const known = picked.find((v) => v === "3d" || v === "classic");
+        if (known) return known;
+        try {
+          const gl = document
+            .createElement("canvas")
+            .getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+          gpu = ["EXT_color_buffer_float", "EXT_color_buffer_half_float"].some(
+            (name) => gl?.getExtension(name),
+          );
+          gl?.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch {
+          gpu = false;
+        }
+        return gpu ? "3d" : "classic";
+      })();
+      // Each version has its own stylesheet; only one applies at a time.
+      function showVersion(name) {
+        const root = document.documentElement,
+          on = (id, yes) =>
+            (document.getElementById(id).media = yes ? "all" : "not all");
+        root.dataset.ui = name;
+        root.dataset.tone = root.dataset.scene === "day" ? "light" : "dark";
+        root.dataset.stage = "boot";
+        on("css-classic", name === "classic");
+        on("css-3d", name === "3d");
+      }
+      // The long entrance of the 3D version is for the first visit only.
+      try {
+        if (sessionStorage.getItem("hubEntered"))
+          document.documentElement.dataset.again = "";
+      } catch {}
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -84,9 +126,25 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@200..900&display=swap"
     />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=__V__" id="css-classic" />
+    <link
+      rel="stylesheet"
+      href="assets/world/hub.css?v=__V__"
+      id="css-3d"
+      media="not all"
+    />
+    <link rel="stylesheet" href="assets/ui-switch.css?v=__V__" />
+    <script>
+      showVersion(version);
+    </script>
   </head>
   <body>
+    <div class="only-3d" id="scene" aria-hidden="true">
+      <canvas id="world"></canvas>
+    </div>
+    <div class="only-3d" id="boot" aria-hidden="true">
+      <img src="assets/hub-mark.png" alt="" />
+    </div>
     <div class="sky dusk"></div>
     <div class="sky night"></div>
     <div class="backdrop" aria-hidden="true">
@@ -106,6 +164,22 @@
         ><span>Thermal Tool Hub</span>
       </div>
       <div class="header-tools">
+      <div
+        class="ui-switch"
+        role="radiogroup"
+        aria-label="介面版本"
+        lang="zh-Hant"
+      >
+        <label title="原本的平面介面"
+          ><input type="radio" name="hubVersion" value="classic" /><span
+            >原版</span
+          ></label
+        ><label title="新的立體介面"
+          ><input type="radio" name="hubVersion" value="3d" /><span
+            >立體版</span
+          ></label
+        >
+      </div>
       <button
         class="settings-btn"
         id="settings-btn"
@@ -181,6 +255,28 @@
               ><input type="radio" name="tetraLight" value="wave" /><span>流光</span></label
             ><label title="Breathing"
               ><input type="radio" name="tetraLight" value="breathe" /><span>呼吸</span></label
+            >
+          </div>
+        </div>
+        <div class="settings-group only-3d side-by-side">
+          <h2 id="lens-title">熱像鏡頭</h2>
+          <div class="backdrop-picker pair-picker" role="radiogroup" aria-labelledby="lens-title">
+            <label title="Thermal lens at the pointer"
+              ><input type="radio" name="lens" value="on" /><span>跟隨游標</span></label
+            ><label title="No thermal lens"
+              ><input type="radio" name="lens" value="off" /><span>關閉</span></label
+            >
+          </div>
+          <h2 id="quality-title">畫質</h2>
+          <div class="backdrop-picker quality-picker" role="radiogroup" aria-labelledby="quality-title">
+            <label title="Adapts to the frame rate"
+              ><input type="radio" name="quality" value="auto" /><span>自動</span></label
+            ><label title="High"
+              ><input type="radio" name="quality" value="high" /><span>高</span></label
+            ><label title="Medium"
+              ><input type="radio" name="quality" value="medium" /><span>中</span></label
+            ><label title="Low"
+              ><input type="radio" name="quality" value="low" /><span>低</span></label
             >
           </div>
         </div>
@@ -266,11 +362,21 @@
             </div>
           </div>
           <div class="wheelFoot">
-            <span class="guide">Hover to pause · Drag or use ← →</span
+            <span class="guide only-classic">Hover to pause · Drag or use ← →</span
+            ><span class="guide only-3d for-mouse"
+              >Drag the wheel or use ← → · Hover a cabin to pause</span
+            ><span class="guide only-3d for-touch"
+              >Drag the wheel · Tap a cabin</span
+            ><span class="only-3d" id="heat-scale" aria-hidden="true"
+              ><i></i><b style="left: 12%">0</b><b style="left: 28.6%">20</b
+              ><b style="left: 45.2%">40</b><b style="left: 61.8%">60</b
+              ><b style="left: 78.4%">80</b><b style="left: 95%">100 °C</b
+              ><em>simulated</em></span
             ><span id="groups"></span>
           </div>
         </section>
         <section class="detail" aria-label="Selected tool">
+          <div class="only-3d" id="exhibit" aria-hidden="true"></div>
           <div class="tool-nav">
             <div class="nav">
               <button id="prev" aria-label="Previous tool">‹</button
@@ -294,7 +400,15 @@
               >Open tool ↗</a
             ><a id="share" target="_blank" rel="noopener noreferrer" hidden
               >Publish to team</a
+            ><button
+              class="only-3d"
+              id="thermal"
+              type="button"
+              aria-pressed="false"
+              title="Show the whole scene through a thermal camera (T)"
             >
+              <i aria-hidden="true"></i>Thermal view<kbd>T</kbd>
+            </button>
           </div>
         </section>
       </div>
@@ -336,8 +450,10 @@
         </footer>
       </form>
     </dialog>
-    <script src="assets/tetra.js"></script>
-    <script src="catalog.js"></script>
-    <script src="app.js"></script>
+    <div class="only-3d" id="probe" aria-hidden="true"><b></b>°C</div>
+    <div id="note" role="status" lang="zh-Hant" hidden></div>
+    <script src="assets/tetra.js?v=__V__"></script>
+    <script src="catalog.js?v=__V__"></script>
+    <script src="app.js?v=__V__"></script>
   </body>
 </html>

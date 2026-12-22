@@ -1,0 +1,124 @@
+/* Parts shared by both versions of the hub: the switch between them and the
+   short notice about it. Colours come from whichever stylesheet is active
+   (style.css = original, assets/world/hub.css = 3D). */
+[data-ui="classic"] .only-3d,
+[data-ui="3d"] .only-classic {
+  display: none !important;
+}
+.ui-switch {
+  display: grid;
+  grid-template-columns: auto auto;
+  flex: none;
+  border-radius: 999px;
+  user-select: none;
+}
+.ui-switch label {
+  position: relative;
+  padding: 0 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+}
+/* in the original it looks like that version's own pickers */
+[data-ui="classic"] .ui-switch {
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  background: linear-gradient(165deg, #8caebe33, #688aa522);
+  box-shadow:
+    inset 0 1px 3px #102c4529,
+    0 1px 0 #fff4;
+}
+[data-ui="classic"] .ui-switch label {
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--muted);
+}
+[data-ui="classic"] .ui-switch label:has(:checked) {
+  color: var(--ink);
+  font-weight: 720;
+  background: #ffffff70;
+  box-shadow:
+    inset 0 1px 2px white,
+    0 1px 4px #12344930;
+}
+[data-ui="classic"][data-scene="night"] .ui-switch label:has(:checked) {
+  background: #93c9d840;
+  box-shadow: inset 0 1px 1px #d6ffff60;
+}
+.ui-switch label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* a full header: the switch sits just below it */
+@media (max-width: 540px) {
+  .ui-switch {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 3;
+  }
+}
+@media (max-width: 780px) {
+  [data-ui="classic"] .ui-switch {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 3;
+  }
+}
+/* bottom left: the way into the tool, on the right, stays free */
+#note {
+  position: fixed;
+  left: 20px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 30;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 12px 11px 20px;
+  border-radius: 22px;
+  background: #0f2b3f;
+  color: #eef6fb;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px #06182766;
+}
+/* the note lies where the hint about the wheel is */
+body:has(#note:not([hidden])) .guide {
+  visibility: hidden;
+}
+#note button {
+  flex: none;
+  padding: 5px 14px;
+  border: 1px solid #ffffff3d;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-weight: 640;
+  cursor: pointer;
+}
+#note button:hover {
+  background: #ffffff1f;
+}
+@media (max-width: 560px), (max-aspect-ratio: 1/1) {
+  #note {
+    left: 50%;
+    translate: -50% 0;
+  }
+  [data-ui="3d"] #note {
+    bottom: 92px; /* above the bar with the buttons */
+  }
+}

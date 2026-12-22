@@ -2,6 +2,11 @@
 const $ = (id) => document.getElementById(id);
 const storageKey = "delta-thermal-tools-v1";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+// The hub has two versions (see setVersion at the end). While the 3D one is on
+// screen, assets/world/hub3d.js puts itself here and does the drawing and the
+// turning; without it everything below is the original 2D hub.
+let view = null;
+const is3D = () => document.documentElement.dataset.ui === "3d";
 const add = {
   id: "+",
   name: "Add tool",
@@ -61,6 +66,7 @@ function safeImage(img, t) {
   img.src = t.image || "assets/delta.png";
 }
 function position(angle) {
+  if (is3D()) return;
   $("rotor").style.transform = "rotate(" + angle + "rad)";
   [...$("cars").children].forEach((el, i) => {
     const a = (i * 2 * Math.PI) / slots.length + angle;
@@ -74,6 +80,7 @@ function preview() {
     blocked = busy || target !== current;
   const hero = $("hero");
   hero.closest("figure").hidden = isAdd;
+  hero.loading = is3D() ? "lazy" : "eager"; // the 3D version shows a model instead
   if (!isAdd) safeImage(hero, t);
   $("fig").textContent = isAdd
     ? "TOOL LIBRARY"
@@ -113,6 +120,7 @@ function preview() {
     c.classList.toggle("active", i === current);
     c.setAttribute("aria-pressed", String(i === current));
   });
+  view?.preview(t);
 }
 function render(selected = 0) {
   hoveredCar = null;
@@ -140,6 +148,7 @@ function render(selected = 0) {
     } else {
       const image = new Image();
       image.alt = "";
+      if (is3D()) image.loading = "lazy";
       safeImage(image, t);
       c.append(image);
     }
@@ -172,9 +181,11 @@ function render(selected = 0) {
     });
   }
   position(rotation);
+  view?.render();
   preview();
 }
 function choose(i) {
+  if (view) return view.choose(mod(i, slots.length));
   target = mod(i, slots.length);
   if (!busy) step();
 }
@@ -223,6 +234,7 @@ function cruise(now) {
     previousFrame === null ? 0 : Math.min(now - previousFrame, 100);
   previousFrame = now;
   if (
+    !is3D() &&
     !busy &&
     !hoveredCar &&
     !document.hidden &&
@@ -254,6 +266,7 @@ let startX = null,
   suppressClick = false,
   lastWheel = 0;
 $("stage").onpointerdown = (e) => {
+  if (view) return;
   startX = e.clientX;
   suppressClick = false;
 };
@@ -347,11 +360,13 @@ track.addEventListener("pointermove", (e) => {
     track.classList.add("dragging");
   }
   placeDrop(dropIndex(e.clientX));
+  view?.scrub(dropIndex(e.clientX));
 });
 function finishDrag(e, commit) {
   if (drag?.id !== e.pointerId) return;
   const moved = drag.moved;
   drag = null;
+  view?.scrub(null);
   track.classList.remove("dragging");
   if (moved && commit) {
     suppressPickerClick = true;
@@ -473,6 +488,22 @@ $("form").onsubmit = async (e) => {
 };
 render();
 
+// One retry after a network error, a rate limit or a server error; 8 s each.
+async function fetchTwice(url) {
+  for (let attempt = 0; ; attempt++) {
+    const stop = new AbortController(),
+      timer = setTimeout(() => stop.abort(), 8000);
+    try {
+      const res = await fetch(url, { signal: stop.signal });
+      if (attempt || !(res.status === 429 || res.status >= 500)) return res;
+    } catch (error) {
+      if (attempt) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  }
+}
 async function loadSharedTools() {
   const items = new Map();
   let page = 1;
@@ -486,7 +517,7 @@ async function loadSharedTools() {
         per_page: "100",
         page: String(page),
       });
-      const res = await fetch(url);
+      const res = await fetchTwice(url);
       if (!res.ok) return;
       const issues = await res.json();
       for (const issue of issues) {
@@ -637,7 +668,11 @@ lightInputs.forEach((input) =>
     saveTetra();
   }),
 );
-if (window.DeltaTetra) {
+let tetraMounted = false;
+function mountTetra() {
+  if (tetra) tetra.state.hidden = false;
+  if (tetraMounted || !window.DeltaTetra) return;
+  tetraMounted = true;
   DeltaTetra.mount($("tetra"), {
     ...tetraOpts,
     fit: 1,
@@ -645,10 +680,15 @@ if (window.DeltaTetra) {
   })
     .then((ctrl) => {
       tetra = ctrl;
+      tetra.setRadius(tetraOpts.radius);
+      tetra.setPeriod(tetraOpts.period);
+      tetra.setMode(tetraOpts.mode);
+      tetra.state.hidden = is3D();
       $("tetra").parentElement.classList.add("is-3d");
       reduce.addEventListener?.("change", () => (ctrl.state.playing = !reduce.matches));
     })
-    .catch(() => {}); // no WebGL / offline: keep the flat logo
+    // no WebGL / offline: keep the flat logo, try again the next time
+    .catch(() => (tetraMounted = false));
 }
 
 $("blur-reset").addEventListener("click", () => {
@@ -660,3 +700,106 @@ $("blur-reset").addEventListener("click", () => {
   tetra?.setMode(tetraOpts.mode);
   saveTetra();
 });
+
+// ---- the two versions of the hub ---------------------------------------------
+// "classic" is the original 2D hub (style.css, this file). "3d" is drawn by
+// assets/world/*. Tools, selection and settings are shared, so switching keeps
+// your place.
+const worldFiles =
+  "kit sky water post photo wheel places models show world hub3d".split(" ");
+const stamp = new URL(document.currentScript.src || location.href).search;
+let worldLoad = null;
+function loadWorld() {
+  if (window.Hub3D) return Promise.resolve();
+  window.DeltaTetra?.loadThree().catch(() => {}); // needed next: fetch it alongside
+  return (worldLoad ||= Promise.all(
+    worldFiles.map(
+      (name) =>
+        new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "assets/world/" + name + ".js" + stamp;
+          script.async = false; // run in this order
+          script.onload = resolve;
+          script.onerror = () => reject(Error("Cannot load " + name));
+          document.head.append(script);
+        }),
+    ),
+  ).catch((error) => {
+    worldLoad = null;
+    throw error;
+  }));
+}
+let noteTimer = 0;
+function note(text, action, run) {
+  const box = $("note");
+  clearTimeout(noteTimer);
+  box.replaceChildren(text);
+  box.hidden = !text;
+  if (!text) return;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action;
+    button.onclick = () => {
+      note("");
+      run?.();
+    };
+    box.append(button);
+  }
+  noteTimer = setTimeout(() => (box.hidden = true), 9000);
+}
+const versionInputs = [...document.querySelectorAll('input[name="hubVersion"]')];
+let versionTurn = 0;
+async function setVersion(name, persist) {
+  const turn = ++versionTurn;
+  versionInputs.forEach((input) => (input.checked = input.value === name));
+  if (persist) {
+    try {
+      localStorage.setItem("hubVersion", name);
+    } catch {}
+  }
+  if (name === "classic") {
+    window.Hub3D?.close();
+    if (is3D()) showVersion("classic");
+    position(rotation);
+    mountTetra();
+    return;
+  }
+  if (!is3D()) showVersion("3d");
+  if (tetra) tetra.state.hidden = true;
+  try {
+    await loadWorld();
+    if (turn === versionTurn) await Hub3D.open();
+  } catch (error) {
+    if (turn !== versionTurn) return;
+    console.error(error); // the note only says that it did not work
+    leave3D(
+      error.message.includes("WebGL")
+        ? "這個瀏覽器無法使用 WebGL 2，已改用原版。"
+        : "立體版無法啟動，已改用原版。",
+    );
+  }
+}
+// Back to the original without overwriting the visitor's own choice.
+function leave3D(reason) {
+  setVersion("classic", false);
+  note(reason, "知道了");
+}
+versionInputs.forEach((input) =>
+  input.addEventListener("change", () => {
+    note("");
+    setVersion(input.value, true);
+  }),
+);
+setVersion(version, false);
+if (!gpu) {
+  let told = false;
+  try {
+    told = !!localStorage.getItem("hubGpuNote");
+    localStorage.setItem("hubGpuNote", "1");
+  } catch {}
+  if (!told)
+    note("沒有偵測到 GPU 加速，先顯示原版。", "仍要看立體版", () =>
+      setVersion("3d", true),
+    );
+}
