@@ -4,17 +4,24 @@
    assets/hub-mark.png), so it stays smooth at any size and can be lit with
    keyboard-style RGB effects in the Delta colours.
 
-   Classic script (works from file:// too); three.js is loaded on demand.
+   Classic script (works from file:// too); three.js is loaded on demand: the
+   copy next to this file first, the CDN if that cannot be used (file://).
      DeltaTetra.mount(canvas, { radius, period, mode, pitch, distance })
        -> Promise<{ setRadius, setPeriod, setMode, setYaw, setPitch, state }>
+   loadThree, buildGeometry and makeMaterials are shared with the 3D hub.
    Modes: "static" (white), "wave" (流光), "breathe" (呼吸), "comet" (追光). */
 (function () {
-  const THREE_URL =
+  const THREE_CDN =
     "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
+  const THREE_LOCAL = new URL(
+    "vendor/three-r160.module.min.js",
+    document.currentScript?.src || document.baseURI,
+  ).href;
   const MODES = { static: 0, wave: 1, breathe: 2, comet: 3 };
   const BLUE = "#0a84d8";
   let threePromise = null;
-  const loadThree = () => (threePromise ||= import(THREE_URL));
+  const loadThree = () =>
+    (threePromise ||= import(THREE_LOCAL).catch(() => import(THREE_CDN)));
 
   // ---- geometry: rounded regular tetrahedron, edge length 1 --------------
   function buildGeometry(THREE, r) {
@@ -231,6 +238,7 @@
       pitch: opts.pitch ?? 0,
       yaw: opts.yaw ?? 0,
       playing: opts.playing ?? true,
+      hidden: false, // set while the canvas is not on screen
     };
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -298,7 +306,7 @@
       uniforms.uTime.value = time;
       spin.rotation.y = state.yaw;
       tilt.rotation.x = state.pitch;
-      renderer.render(scene, camera);
+      if (!state.hidden) renderer.render(scene, camera);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
@@ -328,5 +336,11 @@
     };
   }
 
-  window.DeltaTetra = { mount, MODES: Object.keys(MODES) };
+  window.DeltaTetra = {
+    mount,
+    MODES: Object.keys(MODES),
+    loadThree,
+    buildGeometry,
+    makeMaterials,
+  };
 })();
