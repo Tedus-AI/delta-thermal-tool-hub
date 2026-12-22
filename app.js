@@ -710,6 +710,7 @@ const stamp = new URL(document.currentScript.src || location.href).search;
 let worldLoad = null;
 function loadWorld() {
   if (window.Hub3D) return Promise.resolve();
+  window.DeltaTetra?.loadThree().catch(() => {}); // needed next: fetch it alongside
   return (worldLoad ||= Promise.all(
     worldFiles.map(
       (name) =>

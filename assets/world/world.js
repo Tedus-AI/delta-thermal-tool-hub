@@ -32,7 +32,9 @@
       powerPreference: "high-performance",
     });
     if (!renderer.capabilities.isWebGL2) throw Error("WebGL 2 is required");
-    if (!renderer.extensions.has("EXT_color_buffer_float")) throw Error("No float render targets");
+    // half floats are enough here, and all that some phones can draw to
+    if (!["EXT_color_buffer_float", "EXT_color_buffer_half_float"].some((name) => renderer.extensions.has(name)))
+      throw Error("No float render targets");
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
