@@ -22,12 +22,12 @@
     // ---- solid scenery ---------------------------------------------------------------
     const SCENERY_VERT = /* glsl */ `
       attribute vec4 aWall;  // wall coordinate u, v, seed, style
-      attribute vec4 aCol;   // colour, warmth (degC above ambient / 50)
+      attribute vec3 aCol;
       uniform float uRise;
       varying vec3 vW;
       varying vec3 vN;
       varying vec4 vWall;
-      varying vec4 vCol;
+      varying vec3 vCol;
       void main() {
         vec3 p = position;
         // the place grows out of the water, piece by piece
@@ -48,7 +48,7 @@
       varying vec3 vW;
       varying vec3 vN;
       varying vec4 vWall;
-      varying vec4 vCol;
+      varying vec3 vCol;
       float h21(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
         q += dot(q, q.yzx + 33.33);
@@ -73,9 +73,8 @@
         vec3 v = toEye / dist, N = normalize(vN);
         float ndl = clamp(dot(N, uKey), 0.0, 1.0);
         vec3 amb = mix(uHor * 0.30 + uWater * 0.25, uMid * 0.62 + uTop * 0.22 + uHor * 0.12, N.y * 0.5 + 0.5);
-        vec3 base = vCol.rgb, emit = vec3(0.0);
+        vec3 base = vCol, emit = vec3(0.0);
         float style = vWall.w, seed = vWall.z;
-        float heat = 20.0 + vCol.a * 50.0 + 13.0 * ndl * min(uSunCol.r, 1.0) * (1.0 - uNight);
         float gloss = 0.0;
         vec3 win = vec3(0.0);
         if (style > 0.5 && style < 3.5 && abs(N.y) < 0.6) {
@@ -91,16 +90,14 @@
           emit = lampCol * win.y * 1.9;
           base = base * (amb * 1.05 + uSunCol * ndl * 0.318);
           base = mix(base, glass, gloss);
-          heat += win.y * 5.0;
         } else if (style > 3.5 && style < 5.5) {
           float a = texture2D(uNoise, vWall.xy * (style < 4.5 ? 0.21 : 0.010)).a;
           float b = texture2D(uNoise, vWall.xy * (style < 4.5 ? 0.47 : 0.037)).r;
           float s = a * 0.6 + b * 0.4;
           base *= 0.55 + 0.95 * s;
           base *= amb * 1.05 + uSunCol * 0.318 * clamp(ndl + (s - 0.5) * 0.5, 0.0, 1.0);
-          heat -= 2.5;
         } else if (style > 5.5 && style < 6.5) {
-          emit = vCol.rgb * mix(0.25, 1.9, uLit);
+          emit = vCol * mix(0.25, 1.9, uLit);
           base *= 0.5;
         } else if (style > 6.5 && style < 7.5) {
           base *= 0.86 + 0.14 * sin(vWall.x * 9.0);
@@ -115,7 +112,7 @@
         fog = clamp(fog + low * (1.0 - fog), 0.0, 0.985);
         vec3 air = skyBase(normalize(vec3(-v.x, 0.02, -v.z)));
         vec3 c = mix(base, air, fog) + emit * (1.0 - fog * 0.72);
-        gl_FragColor = vec4(c, clamp((mix(heat, 14.0, fog * 0.6) + 20.0) / 140.0, 0.0, 1.0));
+        gl_FragColor = vec4(c, 1.0);
       }`;
 
     class Model {
@@ -128,19 +125,19 @@
         this.rnd = TW.random(seed);
         this.lights = [];
       }
-      quad(a, b, c, d, n, uv, col, seed, style, warm = 0) {
+      quad(a, b, c, d, n, uv, col, seed, style) {
         const i = this.pos.length / 3;
         for (const p of [a, b, c, d]) this.pos.push(...p);
         for (let k = 0; k < 4; k++) {
           this.nor.push(...n);
           this.wall.push(uv[k][0], uv[k][1], seed, style);
-          this.col.push(col.r, col.g, col.b, warm);
+          this.col.push(col.r, col.g, col.b);
         }
         this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
       }
       // Tapering box: (x, z) centre, w x d at the bottom, scaled by `top` at y1.
       block(x, z, w, d, y0, y1, o = {}) {
-        const { rot = 0, top = 1, c = "#dfe6ea", style = STYLE.plain, seed = this.rnd(), warm = 0, topD = top } = o;
+        const { rot = 0, top = 1, c = "#dfe6ea", style = STYLE.plain, seed = this.rnd(), topD = top } = o;
         const col = new THREE.Color(c),
           cs = Math.cos(rot),
           sn = Math.sin(rot);
@@ -167,13 +164,13 @@
             [i * 37 + L, y0],
             [i * 37 + L, y1],
             [i * 37, y1],
-          ], col, seed, style, warm);
+          ], col, seed, style);
         }
         const T = C.map(([u, v]) => at(u * top, v * topD, y1));
-        this.quad(T[0], T[1], T[2], T[3], [0, 1, 0], C, col, seed, STYLE.plain, warm);
+        this.quad(T[0], T[1], T[2], T[3], [0, 1, 0], C, col, seed, STYLE.plain);
         return this;
       }
-      beam(a, b, r, c, seed = this.rnd(), style = 0, warm = 0) {
+      beam(a, b, r, c, seed = this.rnd(), style = 0) {
         const A = new V3(...a),
           B = new V3(...b),
           dir = B.clone().sub(A).normalize();
@@ -197,7 +194,7 @@
             B.clone().add(o0).toArray(),
             n.toArray(),
             [[0, 0], [1, 0], [1, 1], [0, 1]],
-            col, seed, style, warm,
+            col, seed, style,
           );
           const j = this.idx.length;
           // winding follows the outward normal
@@ -221,7 +218,7 @@
           this.pos.push(x + nx * r * j, y + ny * r * squash * j, z + nz * r * j);
           this.nor.push(nx, ny, nz);
           this.wall.push(nx * r + x, ny * r + y, seed, STYLE.foliage);
-          this.col.push(col.r, col.g, col.b, 0);
+          this.col.push(col.r, col.g, col.b);
           this.idx.push(base + i);
         }
         return this;
@@ -253,7 +250,7 @@
             this.pos.push(...p);
             this.nor.push(n.x, n.y, n.z);
             this.wall.push(p[0] * 0.7 + p[2] * 0.3, p[1] * 1.6 + p[2] * 0.4, seed, style);
-            this.col.push(col.r, col.g, col.b, 0);
+            this.col.push(col.r, col.g, col.b);
           }
         for (let j = 0; j < rows; j++)
           for (let i = 0; i < cols; i++) {
@@ -272,7 +269,7 @@
         g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
         g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
         g.setAttribute("aWall", new THREE.Float32BufferAttribute(this.wall, 4));
-        g.setAttribute("aCol", new THREE.Float32BufferAttribute(this.col, 4));
+        g.setAttribute("aCol", new THREE.Float32BufferAttribute(this.col, 3));
         g.setIndex(this.idx);
         const U = {
           ...sky.U,
@@ -593,7 +590,7 @@
         M.block(bx, bz, 7, 13, 8.4, 29, { rot, c: "#f2f5f6", style: STYLE.bands, seed: 0.4 });
         M.block(bx, bz, 8, 16, 29, 32, { rot, c: "#dfe7ea", style: STYLE.curtain, seed: 0.4 });
         const [fx, fz] = at(38.5);
-        M.block(fx, fz, 4, 5, 8.4, 30, { rot, c: "#0b77c2", seed: 0.4, warm: 1.1 });
+        M.block(fx, fz, 4, 5, 8.4, 30, { rot, c: "#0b77c2", seed: 0.4 });
         M.light([bx, 36, bz], RED, 3.2, { kind: 1 });
         for (let i = 0; i < 22; i++) {
           const [x, z] = at(-50 + i * 4.7, 8);
@@ -694,7 +691,7 @@
             const a = (i / 6) * 6.283 + 0.4,
               px = x + Math.cos(a) * h * r,
               pz = z + Math.sin(a) * h * r;
-            M.block(px, pz, h * 0.016, h * 0.009, y0 + h * (t - 0.052), y0 + h * (t + 0.012), { rot: -a + 1.57, c: "#f6f9fa", seed, warm: 0.42 });
+            M.block(px, pz, h * 0.016, h * 0.009, y0 + h * (t - 0.052), y0 + h * (t + 0.012), { rot: -a + 1.57, c: "#f6f9fa", seed });
           }
         for (const t of lights) M.light([x, y0 + h * t, z], RED, h * 0.075, { kind: 1, phase: 0.1 + az * 0.013 });
       };
@@ -809,12 +806,12 @@
     const balloonU = { ...sky.U };
     const balloonGeo = envelope;
     const basket = new kit.Parts()
-      .add(kit.box(0.25, 0.19, 0.25, 0.03), { c: "#9a6b3f", r: 0.9, m: 0, t: 24 }, { p: [0, -1.74, 0] })
-      .add(kit.box(0.27, 0.035, 0.27, 0.01), { c: "#5f4128", r: 0.8, m: 0, t: 24 }, { p: [0, -1.64, 0] })
-      .add(kit.box(0.11, 0.06, 0.11, 0.015), { c: "#dfe5e9", r: 0.3, m: 0.7, t: 118 }, { p: [0, -1.4, 0] });
+      .add(kit.box(0.25, 0.19, 0.25, 0.03), { c: "#9a6b3f", r: 0.9, m: 0 }, { p: [0, -1.74, 0] })
+      .add(kit.box(0.27, 0.035, 0.27, 0.01), { c: "#5f4128", r: 0.8, m: 0 }, { p: [0, -1.64, 0] })
+      .add(kit.box(0.11, 0.06, 0.11, 0.015), { c: "#dfe5e9", r: 0.3, m: 0.7 }, { p: [0, -1.4, 0] });
     for (const x of [-1, 1])
       for (const z of [-1, 1])
-        basket.add(kit.box(0.026, 0.42, 0.026, 0.004), { c: "#6d5a48", r: 0.9, m: 0, t: 26 }, {
+        basket.add(kit.box(0.026, 0.42, 0.026, 0.004), { c: "#6d5a48", r: 0.9, m: 0 }, {
           p: [x * 0.125, -1.44, z * 0.125],
           r: [z * -0.07, 0, x * 0.07],
         });
@@ -860,8 +857,7 @@
             float fog = 1.0 - exp(-pow(dist / 1500.0, 1.25));
             c = mix(c, skyBase(normalize(vec3(-v.x, max(-v.y, 0.02), -v.z))), fog);
             // the crown holds the hottest air
-            float heat = mix(34.0, 92.0, smoothstep(-1.2, 1.0, vL.y));
-            gl_FragColor = vec4(c, clamp((heat + 20.0) / 140.0, 0.0, 1.0));
+            gl_FragColor = vec4(c, 1.0);
           }`,
       }),
       FLEET.length,

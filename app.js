@@ -706,7 +706,7 @@ $("blur-reset").addEventListener("click", () => {
 // assets/world/*. Tools, selection and settings are shared, so switching keeps
 // your place.
 const worldFiles =
-  "kit sky water post photo wheel places models show world hub3d".split(" ");
+  "kit sky water post glass photo wheel places models show world hub3d".split(" ");
 const stamp = new URL(document.currentScript.src || location.href).search;
 let worldLoad = null;
 function loadWorld() {

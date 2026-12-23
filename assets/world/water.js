@@ -51,8 +51,9 @@
 
     const target = new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType,
-      minFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapLinearFilter, // smaller copies for where the waves squeeze it
       magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
     });
 
     const uniforms = {
@@ -104,16 +105,19 @@
           vec2 push = vec2(s.x * 0.030, -s.y * 0.085) * mix(1.0, 0.32, far);
           // facets smaller than a pixel smear the picture vertically
           float smear = (0.010 + 0.034 * (1.0 - far)) * chop + uMirror * 0.004;
-          vec4 refl = vec4(0.0);
+          vec3 refl = vec3(0.0);
           float w = 0.0;
-          float j = texture2D(uNoise, gl_FragCoord.xy / 256.0).b - 0.5;
-          for (int i = 0; i < 6; i++) {
-            float k = (float(i) + 0.5 + j) / 6.0 * 2.0 - 1.0;
+          // Each sample reads a copy of the mirror image just small enough that
+          // neither the gaps between samples nor the slope of the waves shows dots.
+          vec2 size = vec2(textureSize(uRefl, 0)), at = uv + push;
+          float stretch = max(length(dFdx(at) * size), length(dFdy(at) * size));
+          float level = clamp(log2(max(max(stretch, smear * size.y * 0.25), 1.0)), 0.0, 4.0);
+          for (int i = 0; i < 8; i++) {
+            float k = (float(i) + 0.5) / 4.0 - 1.0;
             float g = exp(-k * k * 1.8);
-            vec2 q = uv + push + vec2(k * smear * 0.10, k * smear);
+            vec2 q = at + vec2(k * smear * 0.10, k * smear);
             q = clamp(q, vec2(0.002), vec2(0.998));
-            vec4 t = texture2D(uRefl, q);
-            refl += vec4(min(t.rgb, vec3(12.0)), t.a) * g;
+            refl += min(textureLod(uRefl, q, level).rgb, vec3(12.0)) * g;
             w += g;
           }
           refl /= w;
@@ -124,24 +128,29 @@
           vec3 body = uWater * (0.62 + 0.55 * max(-s.y, 0.0) + 0.25 * gust);
           body += uSunCol * uWater * 0.10 * max(uSun.y, 0.0);
           vec3 floorCol = mix(uHor, uHaze, 0.45) * mix(0.94, 1.0, far);
-          vec3 c = mix(mix(body, floorCol, uMirror), refl.rgb, fres);
+          vec3 c = mix(mix(body, floorCol, uMirror), refl, fres);
           // glitter path: steep little facets throw the light at the viewer
           vec3 ng = normalize(vec3(-s.x * 0.20, 1.0, -s.y * 0.66));
           float gl = max(dot(reflect(-v, ng), uGlint), 0.0);
-          c += uGlintCol * (1.0 - uMirror) * (pow(gl, mix(900.0, 420.0, far)) * 6.0 + pow(gl, 60.0) * 0.10);
+          // facets finer than a pixel make one broad gleam, not a crowd of sparks
+          float sharp = mix(900.0, 420.0, far), rough = 1.0 / (1.0 + sharp * 0.5 * dot(fwidth(ng), fwidth(ng)));
+          c += uGlintCol * (1.0 - uMirror) * (pow(gl, sharp * rough) * 6.0 * rough + pow(gl, 60.0) * 0.10);
 
           // horizon mist so the far edge never cuts a hard line
           float mist = 1.0 - exp(-pow(dist / 620.0, 1.6));
           c = mix(c, skyBase(normalize(vec3(-v.x, 0.012, -v.z))), mist * 0.92);
-          float heat = mix(18.0, refl.a * 140.0 - 20.0, clamp(fres * 0.8, 0.0, 1.0));
-          heat = mix(heat + s.y * 2.0, 21.5, uMirror);
-          gl_FragColor = vec4(c, clamp((heat + 20.0) / 140.0, 0.0, 1.0));
+          gl_FragColor = vec4(c, 1.0);
         }`,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3200, 2400), material);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(300, 0, -900);
     mesh.frustumCulled = false;
+    mesh.onBeforeRender = (r) => {
+      const t = r.getRenderTarget();
+      uniforms.uRes.value.set(t.width, t.height);
+      material.uniformsNeedUpdate = true;
+    };
 
     // The mirrored camera: same lens, looking up from under the surface.
     const mirror = new THREE.PerspectiveCamera();

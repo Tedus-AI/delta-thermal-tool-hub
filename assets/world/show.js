@@ -10,15 +10,13 @@
     const { Parts, surface, glow, box, lathe, TEX } = kit;
     const V3 = THREE.Vector3,
       Quat = THREE.Quaternion;
-    const TAU = Math.PI * 2,
-      MAX = 8;
+    const TAU = Math.PI * 2;
     const { clamp, lerp, smooth } = TW;
     const models = TW.createModels(THREE, kit);
     const cache = new Map(); // id -> exhibit; models are built once
     let slots = [], // exhibits of the visible group, by cabin
       leaving = []; // exhibits shrinking away after a change of group
     let chosen = -1;
-    const warmth = new Float32Array(MAX).fill(8);
 
     // ---- turntable -----------------------------------------------------------------
     const table = new THREE.Group(),
@@ -47,7 +45,7 @@
           0.35,
         ),
         {
-          c: "#cfd8dd", r: 0.3, m: 0.85, t: 25,
+          c: "#cfd8dd", r: 0.3, m: 0.85,
           ao: (x, y, z) => {
             const r = Math.hypot(x, z);
             return y < -0.05 ? 0.7 : r > 0.795 && r < 0.9 ? 0.72 : 1;
@@ -61,14 +59,14 @@
         const r = 0.888 - long / 2;
         P.add(
           box(i % 9 ? 0.0045 : 0.008, 0.004, long, 0.001),
-          { c: i % 9 ? "#25404f" : "#0b7fd0", r: 0.5, m: 0.1, t: 25 },
+          { c: i % 9 ? "#25404f" : "#0b7fd0", r: 0.5, m: 0.1 },
           { p: [Math.sin(a) * r, -0.005, Math.cos(a) * r], r: [0, a, 0] },
         );
       }
       const m = P.mesh(metal);
       m.receiveShadow = true;
       plate.add(m);
-      const rim = new Parts().add(new THREE.TorusGeometry(1.003, 0.0085, 6, 128), { c: "#bff0ff", r: 0.4, m: 0, e: 2.2, t: 27 }, {
+      const rim = new Parts().add(new THREE.TorusGeometry(1.003, 0.0085, 6, 128), { c: "#bff0ff", r: 0.4, m: 0, e: 2.2 }, {
         p: [0, -0.038, 0],
         r: [Math.PI / 2, 0, 0],
       });
@@ -198,7 +196,6 @@
       yawSeen = 0;
 
     const show = {
-      warmth,
       plume: 0,
       ready: 0, // turntable 0..1
       wantReady: 1,
@@ -295,8 +292,6 @@
           continue;
         }
         x.pose.visible = s > 0.004;
-        if (cabin && e < 0.5) warmth[x.cabin] = lerp(warmth[x.cabin], (m.warmth || 5) * inCabin, 0.2);
-        else if (cabin) warmth[x.cabin] = lerp(warmth[x.cabin], 3, 0.05);
         if (!x.pose.visible) continue;
 
         // resting place in the cabin: floats just above the lit floor

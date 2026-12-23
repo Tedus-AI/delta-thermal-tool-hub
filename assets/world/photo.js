@@ -5,7 +5,7 @@
    in view, from the sign down to the plaza; on screens wider than the picture
    only its sky, trees and paving go on past its edges. The 3D view adds what
    standing in front of it would add: a podium for the wheel, its shadow and a
-   faint reflection on the plaza, and temperatures for the thermal camera. */
+   faint reflection on the plaza. */
 (function () {
   "use strict";
   const TW = (window.ThermalWorld = window.ThermalWorld || {});
@@ -21,7 +21,7 @@
     uniform sampler2D tDay, tDusk, tNight, tDayL, tDuskL, tNightL;
     uniform vec4 uMap;
     uniform float uPhase;
-    vec2 pictureAt(vec2 frag, vec2 res) { return vec2(frag.x, res.y - frag.y) * uMap.xy + uMap.zw; }
+    vec2 pictureAt(vec2 uv) { return vec2(uv.x, 1.0 - uv.y) * uMap.xy + uMap.zw; } // uv: of the screen
     // position in the picture -> texture coordinates, mirrored outside of it
     vec2 texel(vec2 q) { return vec2(1.0 - abs(1.0 - mod(q.x, 2.0)), 1.0 - clamp(q.y, 0.002, 0.992)); }
     vec3 pick(sampler2D a, sampler2D b, sampler2D c, vec2 uv) {
@@ -63,41 +63,6 @@
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     blank.needsUpdate = true;
 
-    // ---- temperatures of what the picture shows: red = by day, green = at night ----
-    const heat = document.createElement("canvas");
-    heat.width = 320;
-    heat.height = 200;
-    {
-      const g = heat.getContext("2d");
-      g.scale(0.2, 0.2);
-      const v = (t) => Math.round(TW.unitT(t) * 255),
-        ink = (d, n) => `rgb(${v(d)},${v(n)},0)`;
-      // a clear sky is cold, also around the glow of the sun
-      const air = g.createLinearGradient(0, 0, 0, 720);
-      air.addColorStop(0, ink(-9, -19));
-      air.addColorStop(1, ink(11, -4));
-      g.fillStyle = air;
-      g.fillRect(0, 0, W, H);
-      for (const [x, y, w, h, d, n] of [
-        [40, 400, 390, 320, 30, 18],
-        [20, 380, 430, 30, 39, 15],
-        [433, 620, 194, 110, 29, 18],
-        [410, 600, 217, 22, 38, 15],
-        [613, 170, 454, 560, 32, 20],
-        [603, 53, 472, 110, 36, 21],
-        [590, 160, 498, 17, 40, 16],
-        [1063, 560, 497, 180, 31, 18],
-        [1053, 540, 527, 23, 39, 15],
-        [0, 800, W, 200, 41, 22],
-      ]) {
-        g.fillStyle = ink(d, n);
-        g.fillRect(x, y, w, h);
-      }
-    }
-    const heatTex = new THREE.CanvasTexture(heat);
-    heatTex.generateMipmaps = false;
-    heatTex.minFilter = THREE.LinearFilter;
-
     const pics = {
       tDay: { value: blank },
       tDusk: { value: blank },
@@ -110,11 +75,8 @@
     };
     const U = {
       ...pics,
-      tHeat: { value: heatTex },
       uExposure: post.final.uExposure,
-      uNoise: kit.shared.uNoise,
       uRefl: water.uniforms.uRefl,
-      uRes: water.uniforms.uRes,
       uSharp: { value: 1 }, // 0 = lamps are added after the defocus
       uStand: { value: 0 }, // shadow and reflection
       uLevel: { value: 0 },
@@ -127,32 +89,26 @@
         uniform mat4 uInv;
         uniform vec3 uEye;
         varying vec3 vRay;
+        varying vec2 vUv;
         void main() {
+          vUv = position.xy * 0.5 + 0.5;
           vec4 w = uInv * vec4(position.xy, 1.0, 1.0);
           vRay = w.xyz / w.w - uEye;
           gl_Position = vec4(position.xy, 1.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         ${TW.PHOTO_GLSL}
-        uniform sampler2D tHeat, uNoise, uRefl;
-        uniform vec2 uRes;
+        uniform sampler2D uRefl;
         uniform vec3 uEye;
         uniform float uExposure, uSharp, uStand, uLevel;
         varying vec3 vRay;
+        varying vec2 vUv;
         void main() {
-          vec2 q = pictureAt(gl_FragCoord.xy, uRes), uv = texel(q);
+          vec2 q = pictureAt(vUv), uv = texel(q);
           vec3 pic = pick(tDay, tDusk, tNight, uv), lamp = lamps(uv), day = texture2D(tDay, uv).rgb;
           bool past = q.x < 0.0 || q.x > 1.0;
           if (past) pic = beyond(q, uv, pic, day);
           vec3 c = untone(toLinear(1.0 - (1.0 - pic) * (1.0 - lamp * uSharp)));
-
-          float night = clamp(uPhase * 0.5, 0.0, 1.0);
-          vec2 zone = texture2D(tHeat, past && q.y < 0.79 ? vec2(0.002, uv.y) : uv).rg * 140.0 - 20.0;
-          float t = mix(zone.x, zone.y, night);
-          float leaf = leafy(day) * (past ? smoothstep(0.62, 0.68, q.y) : 1.0);
-          t = mix(t, mix(22.0, 13.0, night), leaf);
-          float light = dot(pic, vec3(0.3, 0.55, 0.15));
-          t += (light * 24.0 * smoothstep(0.2, 0.7, light) + dot(lamp, vec3(6.0))) * smoothstep(0.35, 0.9, night) * (1.0 - leaf);
 
           if (uStand > 0.0 && vRay.y < 0.0) {
             // the paving in front of the trees
@@ -162,22 +118,24 @@
               vec3 at = uEye + vRay * ((uLevel - uEye.y) / vRay.y);
               float away = length(max(abs(at.xz - vec2(0.0, -2.6)) - vec2(16.6, 7.0), 0.0));
               c *= 1.0 - plaza * (0.50 * exp(-away * 1.3) + 0.24 * exp(-away * 0.22));
-              t -= plaza * mix(9.0, 1.0, night) * exp(-away * 0.5);
-              vec2 s = gl_FragCoord.xy / uRes;
-              s.x = 1.0 - s.x;
-              float j = textureLod(uNoise, gl_FragCoord.xy / 256.0, 0.0).b, smear = 0.003 + 0.030 * smoothstep(0.0, 14.0, away);
+              vec2 s = vec2(1.0 - vUv.x, vUv.y);
+              float smear = 0.003 + 0.030 * smoothstep(0.0, 14.0, away), rows = float(textureSize(uRefl, 0).y);
+              // the wider the smear, the smaller the copy of the mirror image it reads
+              float level = clamp(log2(max(smear * rows * 0.22, 1.0)), 0.0, 3.0);
               vec4 sum = vec4(0.0);
+              float total = 0.0;
               for (int i = 0; i < 9; i++) {
-                float k = (float(i) + j) / 9.0 * 2.0 - 1.0;
-                vec4 r = textureLod(uRefl, clamp(s + vec2(fract(float(i) * 0.618 + j) - 0.5, k) * vec2(0.35, 1.0) * smear, vec2(0.002), vec2(0.998)), 0.0);
-                sum += vec4(min(r.rgb, vec3(8.0)), step(0.0005, r.a));
+                float k = (float(i) - 4.0) / 4.0, w = exp(-k * k * 1.6);
+                vec4 r = textureLod(uRefl, clamp(s + vec2(0.0, k * smear), vec2(0.002), vec2(0.998)), level);
+                sum += vec4(min(r.rgb, vec3(8.0)), r.a) * w;
+                total += w;
               }
-              sum /= 9.0;
+              sum /= total;
               float shine = plaza * mix(0.20, 0.42, pow(1.0 - clamp(-normalize(vRay).y, 0.0, 1.0), 6.0)) * mix(1.0, 0.55, smoothstep(0.0, 26.0, away));
               c = c * (1.0 - sum.a * shine) + sum.rgb * shine;
             }
           }
-          gl_FragColor = vec4(c / uExposure, clamp((t + 20.0) / 140.0, 0.0, 1.0));
+          gl_FragColor = vec4(c / uExposure, 1.0);
         }`,
       depthWrite: false,
       depthFunc: THREE.LessEqualDepth,
@@ -196,11 +154,11 @@
     {
       const stone = (y) => TW.lerp(0.62, 1, TW.smooth(-1, -0.72, y));
       const P = new kit.Parts();
-      P.add(kit.box(33.1, 1, 13.7, 0.02), { c: "#dbe2e6", r: 0.82, m: 0, t: 26, ao: (x, y) => stone(y) }, { p: [0, -0.5, -2.6] });
+      P.add(kit.box(33.1, 1, 13.7, 0.02), { c: "#dbe2e6", r: 0.82, m: 0, ao: (x, y) => stone(y) }, { p: [0, -0.5, -2.6] });
       for (let i = 0; i < 4; i++)
         P.add(
           kit.box(9.6 - i * 0.02, 1 - (i + 1) * 0.2, 0.62 * (i + 1), 0.01),
-          { c: i % 2 ? "#e9eef1" : "#dfe6ea", r: 0.8, m: 0, t: 26, ao: (x, y) => stone(y) },
+          { c: i % 2 ? "#e9eef1" : "#dfe6ea", r: 0.8, m: 0, ao: (x, y) => stone(y) },
           { p: [0, -0.5 - (i + 1) * 0.1, 4.25 + 0.31 * (i + 1)] },
         );
       const body = new THREE.Mesh(P.geometry(), kit.surface());
@@ -291,7 +249,7 @@
       stand = 0,
       still = false;
     const inv = U.uInv.value;
-    function update(dt, L, cam, camera, ratio) {
+    function update(dt, L, cam, camera) {
       if (still) {
         k = want && ready ? 1 : 0;
         stand = k;
@@ -312,7 +270,7 @@
       material.depthTest = k === 1;
       U.uStand.value = stand;
       U.uLevel.value = f.level;
-      U.uMap.value.set(1 / (W * f.s * ratio), 1 / (H * f.s * ratio), -f.x / (W * f.s), -f.y / (H * f.s));
+      U.uMap.value.set(L.W / (W * f.s), L.H / (H * f.s), -f.x / (W * f.s), -f.y / (H * f.s));
       U.uPhase.value = sky.state.phase;
       U.uEye.value.copy(camera.position);
       inv.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
