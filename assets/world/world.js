@@ -10,11 +10,15 @@
   const TW = (window.ThermalWorld = window.ThermalWorld || {});
 
   const TIERS = {
-    // pixel ratio cap, picture size limit (megapixels), MSAA, soft shadows, and
-    // the mirror image in the water: its size, drawn every n-th frame
-    high: { dpr: 2, mega: 3.6, samples: 4, shadow: 1024, mirror: 0.6, every: 1 },
-    medium: { dpr: 1.5, mega: 1.3, samples: 4, shadow: 512, mirror: 0.45, every: 2 },
-    low: { dpr: 1, mega: 0.75, samples: 2, shadow: 0, mirror: 0.35, every: 2 },
+    // ss: rendered pixels per pixel of the screen, each way; max: rendered pixels
+    // per css pixel; mega: megapixels; MSAA; soft shadows; the mirror image in the
+    // water: its size, drawn every n-th frame; back: the backdrop likewise.
+    // On a graphics card no level draws fewer pixels than an ordinary screen has;
+    // "draft" is for computers without one.
+    high: { ss: 2, max: 2.6, mega: 8.4, samples: 2, shadow: 1024, mirror: 0.75, every: 1, back: 1 },
+    medium: { ss: 1.4, max: 2, mega: 5.2, samples: 4, shadow: 1024, mirror: 0.6, every: 2, back: 1 },
+    low: { ss: 1, max: 1.5, mega: 3.8, samples: 4, shadow: 512, mirror: 0.45, every: 2, back: 2 },
+    draft: { ss: 1, max: 1, mega: 0.75, samples: 2, shadow: 0, mirror: 0.35, every: 2, back: 2 },
   };
   TW.TIERS = TIERS;
   const PHASES = { day: 0, dusk: 1, night: 2 };
@@ -42,12 +46,40 @@
     renderer.setPixelRatio(1);
     renderer.info.autoReset = false;
 
-    const kit = TW.createKit(THREE),
+    const kit = TW.createKit(THREE, renderer, options.tier === "draft" ? 512 : 1024),
       sky = TW.createSky(THREE, kit),
       post = TW.createPost(THREE, kit, sky, renderer),
       water = TW.createWater(THREE, kit, sky, renderer),
+      panes = TW.createGlass(THREE, post, sky, renderer),
       photo = TW.createPhoto(THREE, kit, sky, water, post);
     Object.assign(post.plateMat.uniforms, photo.pics, { uExposure: post.final.uExposure });
+
+    // Shadow edges: a round, weighted kernel instead of three's 2 x 2 one, whose
+    // steps show on the turntable.
+    const { ShaderChunk } = THREE,
+      SOFT = "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )";
+    if (!ShaderChunk.shadowmap_pars_fragment.includes("kernelSize")) {
+      const [before, after] = ShaderChunk.shadowmap_pars_fragment.split(SOFT);
+      ShaderChunk.shadowmap_pars_fragment =
+        before +
+        SOFT +
+        `
+        int kernelSize = shadowRadius > 2.5 ? 3 : 2;
+        vec2 st = shadowCoord.xy * shadowMapSize - 0.5, cell = floor( st ), part = st - cell;
+        float total = 0.0, reach = float( kernelSize * kernelSize );
+        shadow = 0.0;
+        for ( int y = 1 - kernelSize; y <= kernelSize; y ++ ) for ( int x = 1 - kernelSize; x <= kernelSize; x ++ ) {
+          vec2 d = vec2( x, y ) - part;
+          float k = max( 0.0, 1.0 - dot( d, d ) / reach );
+          if ( k > 0.0 ) {
+            shadow += k * k * texture2DCompare( shadowMap, ( cell + vec2( x, y ) + 0.5 ) / shadowMapSize, shadowCoord.z );
+            total += k * k;
+          }
+        }
+        shadow /= total;
+        ` +
+        after.slice(after.indexOf("#elif defined( SHADOWMAP_TYPE_VSM )"));
+    }
 
     // ---- scenes ---------------------------------------------------------------------
     const world = new THREE.Scene(),
@@ -135,7 +167,6 @@
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.bias = -0.0012;
     key.shadow.normalBias = 0.012;
-    key.shadow.radius = 5;
     stage.add(key, key.target, rim, rim.target);
 
     // ---- camera -------------------------------------------------------------------------
@@ -212,32 +243,48 @@
 
     // ---- size and quality -----------------------------------------------------------------
     let tier = options.tier || "high",
-      ratio = 1,
+      ratio = 1, // rendered pixels per css pixel
+      backRatio = 1, // the same for the backdrop when it is drawn on its own
       mirrorAge = Infinity, // seconds
-      skipped = 0;
+      skipped = 0,
+      stale = Infinity; // frames since the backdrop was drawn on its own
     function resize() {
       const T = TIERS[tier],
-        L = layout;
-      ratio = Math.min(options.ratio || window.devicePixelRatio || 1, T.dpr, Math.sqrt((T.mega * 1e6) / (L.W * L.H)));
-      const max = renderer.capabilities.maxTextureSize;
-      ratio = Math.min(ratio, max / L.W, max / L.H);
-      const w = Math.max(2, Math.round(L.W * ratio)),
-        h = Math.max(2, Math.round(L.H * ratio));
-      renderer.setSize(w, h, false);
-      post.resize(w, h, Math.min(T.samples, renderer.capabilities.maxSamples || 4));
-      water.target.setSize(Math.max(2, Math.round(w * T.mirror)), Math.max(2, Math.round(h * T.mirror)));
-      water.uniforms.uRes.value.set(w, h);
+        L = layout,
+        real = window.devicePixelRatio || 1,
+        dpr = Math.min(real, 2.5),
+        max = renderer.capabilities.maxTextureSize,
+        // the size the browser has measured, unless the window has just changed
+        pixels = (measured, css) => (dpr === real && Math.abs((measured || 0) - css * real) < 2 ? measured : Math.round(css * dpr));
+      // The canvas has exactly the pixels of the screen; how many are rendered for
+      // each of them is a matter of quality.
+      const sw = Math.max(2, Math.min(max, pixels(L.pw, L.W))),
+        sh = Math.max(2, Math.min(max, pixels(L.ph, L.H))),
+        own = sw / L.W;
+      let ss = Math.min(T.ss, T.max / own, Math.sqrt((T.mega * 1e6) / (sw * sh)), max / sw, max / sh);
+      if (ss > 0.94 && ss < 1.22) ss = 1; // one to one is sharper than nearly so
+      const w = Math.round(sw * ss),
+        h = Math.round(sh * ss),
+        k = Math.min(1, 1 / ss),
+        bw = Math.round(w * k),
+        bh = Math.round(h * k);
+      ratio = w / L.W;
+      backRatio = bw / L.W;
+      renderer.setSize(sw, sh, false);
+      post.resize(w, h, Math.min(T.samples, renderer.capabilities.maxSamples || 4), sw, sh, bw, bh);
+      water.target.setSize(Math.max(2, Math.round(bw * T.mirror)), Math.max(2, Math.round(bh * T.mirror)));
       if (key.shadow.mapSize.x !== T.shadow && T.shadow) {
         key.shadow.mapSize.set(T.shadow, T.shadow);
         key.shadow.map?.dispose();
         key.shadow.map = null;
       }
+      key.shadow.radius = T.shadow > 512 ? 3 : 2;
       key.castShadow = !!T.shadow;
       renderer.shadowMap.needsUpdate = true;
-      mirrorAge = Infinity;
+      mirrorAge = stale = Infinity;
     }
     function setLayout(l) {
-      const sized = l.W !== layout.W || l.H !== layout.H || !resize.done;
+      const sized = ["W", "H", "pw", "ph"].some((k) => l[k] !== layout[k]) || !resize.done;
       Object.assign(layout, l);
       if (sized) {
         resize.done = true;
@@ -259,6 +306,7 @@
       phase: 0,
       blur: 0, // percent, 100 = 26 px on a 1600 px wide picture
       power: 1,
+      panes: null, // the glass controls, see glass.js
     };
     let placeName = "";
     function setPlace(name) {
@@ -295,21 +343,6 @@
       rim.color.setHex(0xcfe6ff).lerp(new THREE.Color(0xffb27a), TW.smooth(0.4, 1, p) * (1 - moonlit));
     }
 
-    // ---- thermal camera ------------------------------------------------------------------------------
-    const lens = {
-      x: 0, y: 0, tx: 0, ty: 0, r: 92, on: 0, want: 0, enabled: true, seen: false,
-      full: 0, fullWant: 0, fx: 0, fy: 0, value: null,
-    };
-    function pointer(x, y) {
-      lens.tx = x;
-      lens.ty = y;
-      if (!lens.seen || lens.on < 0.02) {
-        lens.x = x;
-        lens.y = y;
-        lens.seen = true;
-      }
-    }
-
     // ---- exhibits ------------------------------------------------------------------------------------------
     const show = TW.createShow ? TW.createShow(THREE, kit, { stage, wheel, renderer, key }) : null;
 
@@ -328,7 +361,7 @@
       cam.px += ((state.moving ? (state.lookX ?? 0) : 0) - cam.px) * ease;
       cam.py += ((state.moving ? (state.lookY ?? 0) : 0) - cam.py) * ease;
       setCamera();
-      photo.update(dt, layout, cam, camera, ratio);
+      photo.update(dt, layout, cam, camera);
       wheel.piles.visible = photo.amount < 0.5;
       if (photo.solid && placeName === "delta" && places?.current !== "delta") {
         // nothing of the old place can be seen any more
@@ -355,7 +388,6 @@
         build: state.build,
         active: state.active,
         moving: state.moving,
-        inner: show?.warmth,
       });
       places?.update?.(dt, time, camera);
       if (show) {
@@ -378,23 +410,12 @@
         if (key.castShadow) renderer.shadowMap.needsUpdate = true;
       }
 
-      // the thermal lens follows the pointer; the full view opens from a point
-      const follow = 1 - Math.exp(-dt * 16);
-      lens.x += (lens.tx - lens.x) * follow;
-      lens.y += (lens.ty - lens.y) * follow;
-      lens.on += ((lens.enabled && lens.fullWant < 0.5 ? lens.want : 0) - lens.on) * (1 - Math.exp(-dt * 9));
-      if (lens.on < 0.004) lens.on = 0;
-      const fullStep = dt / 0.95;
-      if (!state.moving) lens.full = lens.fullWant;
-      else if (lens.full < lens.fullWant) lens.full = Math.min(lens.full + fullStep, lens.fullWant);
-      else lens.full = Math.max(lens.full - fullStep * 1.25, lens.fullWant);
-
       mirrorAge += dt;
       if (!draw) return;
 
       // 1. mirror image for the water, or of the wheel alone for the plaza
       const open = !photo.solid,
-        every = TIERS[tier].every;
+        { every, back: slow } = TIERS[tier];
       sky.mesh.visible = open;
       if (places) places.group.visible = open;
       post.plate.visible = false;
@@ -413,24 +434,28 @@
         renderer.setClearAlpha(1);
         photo.mesh.visible = pictured;
         wheel.halo.visible = true;
-        mirrorAge = skipped = 0;
+        mirrorAge = 0;
+        skipped = slow > 1 && stale >= slow - 1 ? 1 : 0; // not in the same frame as the backdrop
       }
       water.mesh.visible = open;
 
       // 2. the backdrop, on its own when it has to be defocused or cross-faded
       const sigma = (26 * blurNow) / 100,
-        soft = sigma > 0.4 || photo.fading,
+        soft = sigma > 0.4 || photo.fading || slow > 1,
         lamps = sigma > 0.4 ? photo.amount : 0;
       photo.uniforms.uSharp.value = lamps ? 0 : 1;
       post.plateMat.uniforms.uLamps.value = lamps;
       renderer.autoClear = true;
-      if (soft) {
+      // Nothing in it moves fast: weaker graphics cards draw it every other frame,
+      // in turn with the mirror image, except while the camera travels.
+      if (soft && (++stale >= slow || !state.moving || shot.t < 1 || photo.fading)) {
+        stale = 0;
         backdrop.visible = true;
         wheel.group.visible = false;
         photo.podium.visible = false;
         renderer.setRenderTarget(post.back);
         renderer.render(world, camera);
-        const scale = Math.max(layout.W / 1600, layout.H / 1000) * ratio;
+        const scale = Math.max(layout.W / 1600, layout.H / 1000) * backRatio;
         rayV.set(
           1 - cam.horizon / layout.H,
           layout.H / cam.scale / cam.dist,
@@ -439,11 +464,13 @@
         );
         // a disc of radius r has the same spread as a Gaussian of sigma r / 2
         post.defocus(sigma > 0.4 ? sigma * 1.55 * scale : 0, rayV);
-        backdrop.visible = false;
         wheel.group.visible = true;
         photo.podium.visible = photo.amount > 0;
-        post.plate.visible = true;
       }
+      if (soft) {
+        backdrop.visible = false;
+        post.plate.visible = true;
+      } else stale = Infinity;
       // 3. the picture
       renderer.setRenderTarget(post.main);
       renderer.render(world, camera);
@@ -457,37 +484,20 @@
       }
       post.bloom(sky.state.knee * (1 + 1.1 * photo.amount)); // the picture has its glow painted in
 
-      // 4. lens and finishing
+      // 4. finishing
       const F = post.final,
         H = layout.H;
-      F.uLens.value.set(
-        lens.x * ratio,
-        (H - lens.y) * ratio,
-        Math.max(1, lens.r * ratio * (0.6 + 0.4 * lens.on)),
-        Math.min(1, lens.on * 1.05),
-      );
-      const reach = Math.hypot(
-        Math.max(lens.fx, layout.W - lens.fx),
-        Math.max(lens.fy, H - lens.fy),
-      );
-      const grow = lens.full * lens.full * (3 - 2 * lens.full);
-      F.uFull.value.set(lens.fx * ratio, (H - lens.fy) * ratio, grow * (reach + 40) * ratio);
       F.uExposure.value = state.exposure ?? 1;
       F.uBloom.value = 0.055 + 0.075 * sky.state.bloom;
       F.uVignette.value = (0.10 + 0.20 * sky.U.uLit.value) * (1 - 0.55 * photo.amount);
-      const heroHeat = show ? show.plume : 0;
       F.uShimmer.value.set(
         layout.ex * ratio,
         (H - layout.ey + layout.er * 0.66) * ratio, // air above the exhibit
         layout.er * 1.25 * ratio,
-        state.moving ? heroHeat * ratio : 0,
+        state.moving && show ? show.plume * ratio : 0,
       );
       post.present(null);
-      // spot meter: at the lens, or at the pointer in the full view
-      lens.value =
-        lens.seen && (lens.on > 0.02 || lens.full > 0.02)
-          ? post.spot(lens.x * ratio, (H - lens.y) * ratio)
-          : post.forgetSpot();
+      if (state.panes) panes.draw(state.panes, layout.W, H);
     }
 
     // Compile all shaders in the background, so that nothing stutters later.
@@ -497,7 +507,7 @@
       renderer.setRenderTarget(post.main);
       const jobs = [world, stage, glass, post.chain].map((s) => renderer.compileAsync(s, camera));
       renderer.setRenderTarget(null);
-      jobs.push(renderer.compileAsync(post.screen, camera));
+      jobs.push(renderer.compileAsync(post.screen, camera), renderer.compileAsync(panes.scene, camera));
       await Promise.all(jobs);
     }
 
@@ -505,8 +515,8 @@
     setLayout(layout);
 
     return {
-      THREE, renderer, kit, sky, post, water, wheel, places, photo, show, camera, cam, layout, state, shot, lens,
-      setLayout, setTier, setPhase, setPlace, pointer, frame, place, resize, warm,
+      THREE, renderer, kit, sky, post, water, wheel, places, photo, show, camera, cam, layout, state, shot,
+      setLayout, setTier, setPhase, setPlace, frame, place, resize, warm,
       get tier() {
         return tier;
       },

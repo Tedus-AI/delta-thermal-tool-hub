@@ -153,7 +153,8 @@
       return c;
     }
     // Above 0 there is cloud. s = azimuth and height as seen, in radians.
-    float cloudField(vec2 s, float el) {
+    // soft 1 = only the large billows, for the light that comes through them.
+    float cloudField(vec2 s, float el, float soft) {
       // clouds sit in a band above the horizon and thin out towards the zenith
       float band = smoothstep(0.015, 0.09, el) * (1.0 - smoothstep(0.30, 0.62, el));
       float drift = uTime * 0.0009, n = 0.0;
@@ -161,10 +162,18 @@
         // cumulus: wide shapes built from billows that are as high as wide
         vec2 p = vec2(s.x * 0.40 + drift, s.y * 0.95 + 0.13), q = s + vec2(drift * 2.5, 0.0);
         vec2 w = texture2D(uNoise, p * 0.35).rg - 0.5;
-        float shape = textureLod(uNoise, p + w * 0.12, 2.5).r;
-        float puff = texture2D(uNoise, q * 0.85 + w * 0.10).g, fine = texture2D(uNoise, q * 2.6 + w * 0.2).a;
-        puff = puff * 2.0 - 1.0;
-        n = shape * 0.62 + sqrt(puff * puff + 0.012) * 0.27 + fine * 0.13 - mix(0.70, 0.415, band * uCloud / 0.62);
+        float top = log2(float(textureSize(uNoise, 0).x)); // smallest copy of the noise
+        float shape = textureLod(uNoise, p + w * 0.12, top - 5.5).r;
+        vec2 b = q * vec2(0.80, 0.95) + w * 0.10;
+        float big = textureLod(uNoise, b, top - 6.0).g * 2.0 - 1.0;
+        n = shape * 0.66 + sqrt(big * big + 0.010) * 0.34 - mix(0.70, 0.415, band * uCloud / 0.62);
+        if (soft < 0.5) {
+          // smaller billows curl out of the large ones, finest at the rim
+          float mid = textureLod(uNoise, q * vec2(1.9, 2.2) + w * 0.16 + 0.37, top - 6.6).g * 2.0 - 1.0;
+          float fine = texture2D(uNoise, q * vec2(4.3, 5.0) + w * 0.3).g * 2.0 - 1.0;
+          float rim = 1.0 - smoothstep(0.03, 0.22, n);
+          n += (sqrt(mid * mid + 0.02) - 0.24) * 0.15 + (sqrt(fine * fine + 0.02) - 0.22) * mix(0.025, 0.075, rim);
+        }
       }
       if (uDuskness > 0.0) {
         // dusk draws them out into long bands
@@ -179,16 +188,17 @@
       float el = d.y / max(length(d.xz), 1e-3);
       if (el < 0.0) return vec4(0.0);
       vec2 s = vec2(atan(d.x, -d.z), el);
-      float n = cloudField(s, el);
-      float cover = smoothstep(0.0, 0.16, n);
+      float n = cloudField(s, el, 0.0);
+      float cover = smoothstep(0.0, 0.13, n);
       if (cover <= 0.0) return vec4(0.0);
       // light from the side of the sun, as it lies across the line of sight
       vec3 r = normalize(vec3(-d.z, 0.0, d.x));
       vec2 toSun = normalize(vec2(dot(uSun, r), dot(uSun, cross(r, d))) + 1e-4);
-      float n2 = cloudField(s + toSun * 0.055, el), light = 0.52 + (n - n2) * 5.0 + (0.12 - n) * 0.9;
+      float n2 = cloudField(s + toSun * 0.055, el, 1.0), light = 0.52 + (n - n2) * 5.0 + (0.12 - n) * 0.9;
       if (uDuskness < 1.0) {
-        float n3 = cloudField(s + toSun * 0.018, el);
-        light = mix(0.58 + (n - n2) * 3.4 + (n - n3) * 4.6 - max(n - 0.10, 0.0) * 1.1, light, uDuskness);
+        float n0 = cloudField(s, el, 1.0), n3 = cloudField(s + toSun * 0.022, el, 1.0);
+        float day = 0.66 + (n0 - n2) * 3.0 + (n0 - n3) * 4.0 + (n - n0) * 2.2 - max(n0 - 0.12, 0.0) * 1.3;
+        light = mix(day, light, uDuskness);
       }
       light = clamp(light, 0.0, 1.0);
       vec3 c = mix(uCloudShade, uCloudLit, light);
@@ -207,11 +217,9 @@
       float tw = 0.72 + 0.28 * sin(uTime * (0.6 + h2 * 2.4) + h3 * 40.0);
       return mix(vec3(0.75, 0.86, 1.0), vec3(1.0, 0.92, 0.8), h3) * m * tw * (0.25 + 1.6 * h2 * h2 * h2);
     }
-    vec3 skyColor(vec3 d, out float heat) {
+    vec3 skyColor(vec3 d) {
       vec3 c = skyBase(d);
       float up = max(d.y, 0.0);
-      // clear sky is the coldest thing a thermal camera can see
-      heat = mix(9.0, -17.0, smoothstep(0.0, 0.42, up));
       if (uStars > 0.01) {
         float clear = smoothstep(0.0, 0.1, up) * uStars;
         float milky = skyFbm(vec2(d.x * 0.6 + d.y * 0.9, d.y * 0.5 - d.x * 0.7));
@@ -239,10 +247,8 @@
         float s = dot(d, uSun);
         float disc = smoothstep(0.99984, 0.99991, s);
         c += uDisc * disc * vec3(16.0, 9.0, 3.6) * smoothstep(-0.004, 0.01, d.y);
-        heat += uDisc * disc * 110.0;
       }
       c = mix(c, cl.rgb, cl.a);
-      heat = mix(heat, 4.0, cl.a * 0.75);
       return c;
     }
   `;
@@ -352,8 +358,7 @@
         varying vec3 vDir;
         void main() {
           vec3 d = normalize(vDir);
-          float heat;
-          vec3 c = skyColor(d, heat);
+          vec3 c = skyColor(d);
           // "None" backdrop: a studio sweep instead of a sky
           if (uPlain > 0.0) {
             float h = clamp(d.y * 2.2, 0.0, 1.0);
@@ -361,9 +366,8 @@
             float s = max(dot(d, normalize(vec3(uSun.x, 0.22, uSun.z))), 0.0);
             studio += uGlow * 0.12 * pow(s, 5.0);
             c = mix(c, studio, uPlain);
-            heat = mix(heat, 21.0, uPlain);
           }
-          gl_FragColor = vec4(c, clamp((heat + 20.0) / 140.0, 0.0, 1.0));
+          gl_FragColor = vec4(c, 1.0);
         }`,
       depthWrite: false,
       depthFunc: THREE.LessEqualDepth,

@@ -1,5 +1,6 @@
 /* Stylesheet of the 3D version. The scene is drawn on #world; everything here
-   is the print on top of it: solid plates and rounded type, no frosted glass.
+   is the print on top of it: solid plates and rounded type. Only the controls at
+   the top right are glass, and that is part of the picture (glass.js).
    data-tone (light / dark) follows the sky, data-stage the entrance:
    boot -> play -> live. */
 * {
@@ -19,6 +20,11 @@
   --surface: #f4f9fb;
   --field: #fcfeff;
   --well: #dfeaf0;
+  --glass-ink: #0e2f45;
+  --logotype: #0087dc;
+  --haze: 0.84;
+  /* titles: the rounded face for both scripts, so Latin and Chinese match */
+  --display: "Chiron GoRound TC", Inter, "Noto Sans TC", "Microsoft JhengHei", Arial, sans-serif;
   --shade: 0 1px 2px #0c2a3d26, 0 8px 22px #0c2a3d24;
   --out: cubic-bezier(0.16, 1, 0.3, 1);
   --top: clamp(60px, 9svh, 80px);
@@ -48,6 +54,9 @@
   --surface: #0f2536;
   --field: #0a1a28;
   --well: #091a28;
+  --glass-ink: #f2f8fc;
+  --logotype: #f6fafd;
+  --haze: 0.5;
   --shade: 0 1px 2px #02080f66, 0 10px 26px #02080f66;
   color-scheme: dark;
   background: #0b1c2d;
@@ -82,7 +91,88 @@ body {
   height: 100%;
 }
 
-/* the flat mark holds the place where the solid one will turn up */
+/* The flat mark holds the place where the solid one will turn up. It lies in the
+   same bowl: these are the colours of the wheel's hub at that hour, all around
+   its edge and in the middle, taken from wheel.js. */
+:root {
+  --bowl: radial-gradient(closest-side, #d3dde5 34%, #d3dde500 96%);
+  --bowl-edge: conic-gradient(
+      #91b2cc 0deg,
+      #a0bbc9 20deg,
+      #aec1ca 40deg,
+      #b7c4cc 60deg,
+      #c2ced6 90deg,
+      #ccd8df 120deg,
+      #cfdddf 140deg,
+      #d0e1df 160deg,
+      #d0e3e3 180deg,
+      #d0e3ea 200deg,
+      #cddfee 220deg,
+      #adc7e7 260deg,
+      #9cb9e1 280deg,
+      #88aada 300deg,
+      #7ca2d2 320deg,
+      #81a9cd 340deg,
+      #91b2cc 360deg
+    );
+  --lip: conic-gradient(
+    #9db0c6,
+    #d8e2ec 45deg,
+    #b4c2d0 85deg,
+    #7e9ac0 135deg,
+    #a6b6c8 175deg,
+    #fbfaf6 222deg,
+    #b3c3d6 262deg,
+    #8ea8cb 315deg,
+    #9db0c6
+  );
+}
+[data-scene="dusk"] {
+  --bowl: radial-gradient(closest-side, #d1d4d8 34%, #d1d4d800 96%);
+  --bowl-edge: conic-gradient(
+      #9ebdd3 0deg,
+      #afc6d0 20deg,
+      #bfcbd0 40deg,
+      #cacfd3 60deg,
+      #ced1d5 90deg,
+      #ccd0d2 120deg,
+      #c8cecc 140deg,
+      #c4cec8 160deg,
+      #c3d0cb 180deg,
+      #c7d2d5 200deg,
+      #c6d1dd 220deg,
+      #b1c3de 260deg,
+      #a2bade 280deg,
+      #92afde 300deg,
+      #86abdc 320deg,
+      #8db4d7 340deg,
+      #9ebdd3 360deg
+    );
+  --lip: conic-gradient(#4d4862, #3a3a56 90deg, #302d4f 135deg, #47455c 200deg, #6b5468 260deg, #4d4862);
+}
+[data-scene="night"] {
+  --bowl: radial-gradient(closest-side, #e5eaed 34%, #e5eaed00 96%);
+  --bowl-edge: conic-gradient(
+      #afd2e9 0deg,
+      #c0dce5 20deg,
+      #d3e2e6 40deg,
+      #dfe7e9 60deg,
+      #e3e8ea 90deg,
+      #dfe6e6 120deg,
+      #dce5e1 140deg,
+      #d9e5dc 160deg,
+      #d8e8e0 180deg,
+      #dceaeb 200deg,
+      #d6e4f0 220deg,
+      #bbd2f0 260deg,
+      #adc9f1 280deg,
+      #9dbff1 300deg,
+      #94bdf0 320deg,
+      #9cc7ec 340deg,
+      #afd2e9 360deg
+    );
+  --lip: conic-gradient(#316676, #2b5c6b 90deg, #204b57 135deg, #35707f 215deg, #42798b 270deg, #316676);
+}
 #boot {
   position: fixed;
   z-index: -1;
@@ -92,12 +182,19 @@ body {
   aspect-ratio: 1;
   translate: -50% -50%;
   border-radius: 50%;
-  background: #f8fcfd;
-  box-shadow: 0 0 0 min(1svh, 0.8vw) #d5e3ea;
-  overflow: hidden;
+  background: var(--bowl), var(--bowl-edge);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.6s;
+  transition: opacity 0.45s;
+}
+/* the polished edge around the bowl */
+#boot::before {
+  content: "";
+  position: absolute;
+  inset: -5%;
+  border-radius: 50%;
+  background: var(--lip);
+  mask: radial-gradient(closest-side, transparent 90.6%, #000 91.2%);
 }
 /* the title cools down from the heat it is written with */
 h1.cooling {
@@ -114,10 +211,10 @@ h1.cooling {
   background-clip: text;
 }
 #boot img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
-  clip-path: polygon(50% 0%, 93.3% 75%, 6.7% 75%);
 }
 [data-stage="boot"] #boot {
   opacity: 1;
@@ -189,34 +286,66 @@ header::before {
   inset: 0 0 -46px;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(rgb(var(--veil) / 0.58), rgb(var(--veil) / 0));
-  opacity: 0.9;
+  /* a bank of haze behind the name; the controls bring their own glass */
+  background: radial-gradient(
+    ellipse clamp(175px, 34vw, 760px) 76% at max(13vw, 92px) 24%,
+    rgb(var(--veil) / var(--haze)) 18%,
+    rgb(var(--veil) / calc(var(--haze) * 0.62)) 48%,
+    rgb(var(--veil) / 0)
+  );
 }
+/* Logo and name share one line of type: DELTA and "Thermal Tool Hub" stand on
+   the same baseline, a hairline between them, nothing around them. */
 .brand {
-  align-self: stretch;
+  --logo: clamp(32px, 2.5vw, 40px);
   display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: clamp(16px, 1.25vw, 20px);
-  font-weight: 760;
-  letter-spacing: -0.012em;
-  line-height: 1.05;
+  align-items: baseline;
+  font: 700 clamp(18px, 1.48vw, 24px) / 1.1 var(--display);
+  letter-spacing: 0.004em;
   white-space: nowrap;
 }
-/* the logo hangs from the top edge like a sign, white at any hour */
 .brandlogo {
-  align-self: stretch;
+  position: relative;
   display: flex;
   align-items: flex-end;
-  padding: 0 17px 13px;
-  border-radius: 0 0 16px 16px;
-  background: #fafdfe;
-  box-shadow: 0 8px 22px #0c2a3d2e;
 }
 .brandlogo img {
-  display: block;
-  width: clamp(88px, 7.6vw, 122px);
-  height: auto;
+  position: absolute; /* its text stays for screen readers */
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+}
+/* the triangle is blue at any hour, the letters turn white in the evening */
+.brandlogo::before,
+.brandlogo::after {
+  content: "";
+  height: var(--logo);
+}
+.brandlogo::before {
+  width: calc(var(--logo) * 1.224);
+  background: url("../delta.svg") left / auto 100% no-repeat;
+}
+.brandlogo::after {
+  width: calc(var(--logo) * 2.4);
+  margin-left: calc(var(--logo) * 0.111);
+  background: var(--logotype);
+  mask: url("../delta.svg") right / auto 100% no-repeat;
+  transition: background 0.5s;
+}
+.brand > span + span {
+  position: relative;
+  margin-left: calc(var(--logo) * 0.42);
+  padding-left: calc(var(--logo) * 0.42);
+}
+.brand > span + span::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0.12em;
+  width: 1px;
+  height: calc(var(--logo) * 0.74);
+  background: currentColor;
+  opacity: 0.34;
 }
 .header-tools {
   position: relative;
@@ -224,13 +353,29 @@ header::before {
   align-items: center;
   gap: 10px;
 }
+/* Their glass belongs to the picture and is drawn there: see glass.js. */
 .settings-btn,
 .ui-switch,
 .scene-picker {
   border: 0;
-  background: var(--plate);
-  color: var(--plate-ink);
-  box-shadow: var(--shade);
+  background: none;
+  color: var(--glass-ink);
+}
+/* until the picture is there */
+[data-stage="boot"] :is(.settings-btn, .ui-switch, .scene-picker) {
+  background: color-mix(in srgb, var(--plate) 62%, transparent);
+}
+[data-stage="boot"] :is(.ui-switch label:has(:checked), .scene-drop i) {
+  background: var(--blue);
+}
+.settings-btn {
+  transition: transform 0.35s var(--out);
+}
+.settings-btn:active {
+  transform: scale(0.93);
+}
+.settings-btn[aria-expanded="true"] {
+  color: #f7fcff;
 }
 .settings-btn {
   width: 42px;
@@ -281,7 +426,15 @@ header::before {
 .backdrop-picker label:hover {
   color: var(--ink);
 }
-.ui-switch label:has(:checked),
+.ui-switch label,
+.scene-track label {
+  color: var(--glass-ink);
+  font-weight: 620;
+}
+.ui-switch label:has(:checked) {
+  color: #f7fcff;
+  font-weight: 700;
+}
 .backdrop-picker label:has(:checked) {
   background: var(--blue);
   color: #f7fcff;
@@ -344,8 +497,6 @@ header::before {
 .scene-drop i {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
-  background: var(--blue);
 }
 .scene-track.dragging {
   cursor: grabbing;
@@ -394,9 +545,6 @@ header::before {
 }
 .light-picker {
   grid-template-columns: repeat(3, 1fr);
-}
-.pair-picker {
-  grid-template-columns: repeat(2, 1fr);
 }
 .quality-picker {
   grid-template-columns: repeat(4, 1fr);
@@ -641,6 +789,7 @@ header::before {
     linear-gradient(to right, transparent, #000 150px),
     linear-gradient(transparent, #000 105px, #000);
   mask-composite: intersect;
+  clip-path: inset(0 0 0 2px); /* browsers draw the first column unmasked */
   transition: background 0.6s;
 }
 .info {
@@ -666,10 +815,11 @@ h1 {
   margin: clamp(4px, 0.9svh, 10px) 0 0;
   width: fit-content;
   max-width: 100%;
+  font-family: var(--display);
   font-size: clamp(24px, min(3.55vw, 7svh), 72px);
   font-weight: 780;
   line-height: 1.16;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.012em;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -797,151 +947,6 @@ h1.long {
   opacity: 0.5;
   pointer-events: none;
 }
-#thermal {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px 9px 10px;
-  border-radius: 999px;
-  background: var(--plate);
-  color: var(--plate-ink);
-  font-size: 14px;
-  font-weight: 640;
-  white-space: nowrap;
-  box-shadow: var(--shade);
-}
-#thermal i {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 42% 60%,
-    #fffbe0 6%,
-    #ffd640 22%,
-    #fb960d 36%,
-    #c2216b 56%,
-    #450680 78%,
-    #17084a
-  );
-  transition: rotate 0.9s var(--out);
-}
-#thermal:hover i {
-  rotate: 120deg;
-}
-#thermal kbd {
-  min-width: 24px;
-  padding: 2px 6px;
-  border-radius: 7px;
-  background: var(--well);
-  font: inherit;
-  font-size: 12px;
-  text-align: center;
-}
-#thermal[aria-pressed="true"] {
-  background: #f0f7fb;
-  color: #1a0b3a;
-}
-#thermal[aria-pressed="true"] kbd {
-  background: #1a0b3a;
-  color: #f0f7fb;
-}
-
-/* ---- thermal camera ------------------------------------------------------------------- */
-#heat-scale {
-  display: none;
-  position: relative;
-  width: min(420px, 82%);
-  height: 38px;
-  margin-bottom: 2px;
-  color: #f0f7fb;
-  font-size: 12px;
-  font-weight: 640;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 3px #0a031f;
-}
-#heat-scale i {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 12px;
-  border-radius: 999px;
-  border: 1.5px solid #f0f7fbcc;
-  background: linear-gradient(
-    to right,
-    #03020e,
-    #17084a,
-    #450680,
-    #850a8f,
-    #c2216b,
-    #eb5426,
-    #fb960d,
-    #ffd640,
-    #fffbe0
-  );
-}
-#heat-scale b {
-  position: absolute;
-  top: 17px;
-  translate: -50% 0;
-  font-weight: inherit;
-  white-space: nowrap;
-}
-#heat-scale em {
-  position: absolute;
-  left: 0;
-  top: -19px;
-  font-style: normal;
-  font-weight: 560;
-}
-[data-thermal] #heat-scale {
-  display: block;
-}
-@media (max-width: 560px), (max-aspect-ratio: 1/1), (max-height: 460px) {
-  #heat-scale {
-    width: min(420px, 76%);
-    height: 26px;
-    font-size: 11px;
-  }
-  #heat-scale i {
-    height: 9px;
-  }
-  #heat-scale b {
-    top: 11px;
-  }
-  #heat-scale em {
-    top: -17px;
-  }
-}
-[data-thermal] .guide {
-  display: none;
-}
-#probe {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 4;
-  padding: 4px 11px 5px;
-  border-radius: 999px;
-  background: #14082e;
-  color: #ffeec2;
-  font-size: 14px;
-  font-weight: 660;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s;
-  will-change: transform;
-}
-#probe.on {
-  opacity: 1;
-}
-#probe b {
-  font-weight: inherit;
-  margin-right: 3px;
-}
-
 /* ---- entrance ----------------------------------------------------------------------------- */
 [data-stage="boot"] :is(header, .detail, .wheelFoot),
 [data-stage="play"] :is(header, .detail, .wheelFoot) {
@@ -1004,7 +1009,6 @@ header {
   left: var(--hub-x, 31.5%);
   top: var(--hub-y, 45.7svh);
   width: var(--hub-w, min(14.1svh, 10.5vw));
-  box-shadow: 0 0 0 min(0.3svh, 0.25vw) #d5e3ea;
 }
 [data-again] #scene {
   transition-duration: 0.45s;
@@ -1139,15 +1143,8 @@ footer button {
     --top: 58px;
   }
   .brand {
-    gap: 9px;
-    font-size: 15px;
-  }
-  .brandlogo {
-    padding: 0 10px 11px;
-    border-radius: 0 0 13px 13px;
-  }
-  .brandlogo img {
-    width: 72px;
+    --logo: 27px;
+    font-size: 16px;
   }
   .scene-track label {
     min-width: 0;
@@ -1261,11 +1258,16 @@ footer button {
     padding: 0 max(10px, 4.2vw);
     gap: 8px;
   }
+  .brand {
+    --logo: 24px;
+    align-items: flex-end;
+  }
   .brand > span + span {
     white-space: normal;
-    width: 4.45em; /* two lines: Thermal, Tool Hub */
-    line-height: 1.1;
-    font-size: clamp(13px, 3.5vw, 16px);
+    box-sizing: content-box;
+    width: 4.75em; /* two lines: Thermal, Tool Hub */
+    line-height: 1.02;
+    font-size: clamp(12.5px, 3.4vw, 15px);
   }
   .settings-btn {
     width: 40px;
@@ -1288,13 +1290,7 @@ footer button {
     gap: 6px;
   }
   .brand {
-    gap: 7px;
-  }
-  .brandlogo {
-    padding: 0 8px 12px;
-  }
-  .brandlogo img {
-    width: 64px;
+    --logo: 20px;
   }
   .settings-btn {
     width: 38px;
@@ -1318,17 +1314,15 @@ footer button {
     padding: 0 8px;
     gap: 4px;
   }
+  .brand {
+    --logo: 16.5px;
+  }
   .brand > span + span {
-    font-size: 12px;
+    font-size: 11.5px;
   }
   #launch {
     padding-inline: 16px;
     font-size: 15px;
-  }
-  #thermal {
-    gap: 7px;
-    padding: 8px 13px 8px 9px;
-    font-size: 13px;
   }
   .scene-track label {
     min-width: 28px;
@@ -1370,11 +1364,6 @@ footer button {
     padding: 8px 20px;
     font-size: 15px;
   }
-  #thermal {
-    gap: 7px;
-    padding: 7px 13px 7px 8px;
-    font-size: 13px;
-  }
   .wheelFoot {
     bottom: 3px;
   }
@@ -1389,9 +1378,6 @@ footer button {
   }
   #launch {
     padding-inline: 15px;
-  }
-  #thermal {
-    padding-right: 11px;
   }
 }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) and (max-width: 620px) {
@@ -1420,12 +1406,6 @@ footer button {
   h1 {
     font-size: 22px;
   }
-  /* the round thermal sample says enough; the name stays for screen readers */
-  #thermal {
-    gap: 0;
-    padding: 6px;
-    font-size: 0;
-  }
 }
 @media (max-width: 540px) {
   .settings-panel {
@@ -1440,14 +1420,8 @@ footer button {
   .for-touch {
     display: inline;
   }
-  .for-mouse,
-  #lens-title,
-  #lens-title + .backdrop-picker,
-  #thermal kbd {
+  .for-mouse {
     display: none;
-  }
-  #thermal {
-    padding-right: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

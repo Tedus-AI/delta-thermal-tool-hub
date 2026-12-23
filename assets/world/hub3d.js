@@ -13,9 +13,7 @@
     root = document.documentElement;
   const stage = $("stage"),
     pad = $("exhibit"),
-    cars = $("cars"),
-    probe = $("probe"),
-    thermal = $("thermal");
+    cars = $("cars");
   let canvas = $("world");
   const upright = matchMedia("(max-width: 560px), (max-aspect-ratio: 1/1)"); // as in hub.css
   const HANG = TW.WHEEL.R_CABIN + TW.WHEEL.R_RING + 0.2; // hub to the top of the highest cabin
@@ -28,97 +26,117 @@
     last = 0;
 
   // ---- own settings ------------------------------------------------------------------
-  const own = { lens: true, quality: "auto" };
+  const own = { quality: "auto" };
   const QUALITY = ["auto", "high", "medium", "low"];
+  let found = null; // what "auto" has settled on, on this screen: { tier, screen, at }
   try {
     const saved = JSON.parse(localStorage.getItem("hub3d") || "{}");
-    if (typeof saved.lens === "boolean") own.lens = saved.lens;
     if (QUALITY.includes(saved.quality)) own.quality = saved.quality;
+    if (QUALITY.indexOf(saved.found?.tier) > 0) found = saved.found;
     const asked = new URLSearchParams(location.search).get("quality");
     if (QUALITY.includes(asked)) own.quality = asked;
   } catch {}
-  const lensInputs = [...document.querySelectorAll('input[name="lens"]')],
-    qualityInputs = [...document.querySelectorAll('input[name="quality"]')];
-  function syncOwn() {
-    lensInputs.forEach((i) => (i.checked = (i.value === "on") === own.lens));
-    qualityInputs.forEach((i) => (i.checked = i.value === own.quality));
-  }
+  const qualityInputs = [...document.querySelectorAll('input[name="quality"]')];
+  const syncOwn = () => qualityInputs.forEach((i) => (i.checked = i.value === own.quality));
   function keepOwn() {
     syncOwn();
     try {
-      localStorage.setItem("hub3d", JSON.stringify(own));
+      localStorage.setItem("hub3d", JSON.stringify({ ...own, found }));
     } catch {}
   }
-  syncOwn();
-  lensInputs.forEach((i) =>
-    i.addEventListener("change", () => {
-      own.lens = i.value === "on";
-      keepOwn();
-    }),
-  );
-  qualityInputs.forEach((i) =>
-    i.addEventListener("change", () => {
-      own.quality = i.value;
-      keepOwn();
-      pace.reset();
-      world?.setTier(startTier());
-    }),
-  );
-  $("blur-reset").addEventListener("click", () => {
-    if (!running) return;
-    Object.assign(own, { lens: true, quality: "auto" });
+  function setQuality(value) {
+    own.quality = value;
+    found = null; // choosing "auto" again measures again
     keepOwn();
     pace.reset();
-    world.setTier(startTier());
-  });
+    world?.setTier(startTier());
+  }
+  syncOwn();
+  qualityInputs.forEach((i) => i.addEventListener("change", () => setQuality(i.value)));
+  $("blur-reset").addEventListener("click", () => running && setQuality("auto"));
 
-  let software = null;
+  // What the graphics card should manage. The name only decides where to begin;
+  // `pace` measures the rest.
+  let guess = null;
+  function guessTier() {
+    if (guess) return guess;
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return (guess = "draft");
+    const info = gl.getExtension("WEBGL_debug_renderer_info"),
+      name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    const small = matchMedia("(pointer: coarse)").matches || innerWidth < 700,
+      strong = /GeForce|RTX|GTX|Quadro|NVIDIA|Radeon (RX|Pro)|FirePro|Apple M\d/i.test(name) && !/GeForce (MX|GT|\d{3}M)/i.test(name);
+    return (guess = strong && !small ? "high" : "medium");
+  }
+  const DAY = 864e5;
+  const screenKey = () => Math.round((innerWidth * innerHeight * devicePixelRatio ** 2) / 4e5);
+  const known = () => found && found.screen === screenKey() && Date.now() - found.at < 14 * DAY;
   function startTier() {
     if (own.quality !== "auto") return own.quality;
-    if (software === null) {
-      const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
-      software = !gl;
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    }
-    if (software) return "low";
-    return matchMedia("(pointer: coarse)").matches || innerWidth < 700 ? "medium" : "high";
+    return guessTier() !== "draft" && known() ? found.tier : guess;
   }
 
-  // Lowers the quality when the picture cannot keep up: at the first sign during
-  // the entrance, later on only when it stays slow.
-  const ORDER = ["high", "medium", "low"];
+  // Finds the best quality the graphics card can keep up with. It goes down at the
+  // first sign during the entrance, later on only when the picture stays slow; it
+  // goes up by one level when everything runs smoothly, once.
+  const ORDER = ["high", "medium", "low"],
+    COST = { high: 1, medium: 0.55, low: 0.28, draft: 0.1 };
   const pace = {
     reset() {
-      Object.assign(this, { times: [], sum: 0, skip: 4, slow: 0, from: null, before: 0, done: false });
+      Object.assign(this, { times: [], sum: 0, skip: 4, slow: 0, fast: 0, from: null, before: 0, tried: false, done: false });
+    },
+    settle() {
+      this.done = true;
+      if (!ORDER.includes(world.tier) || (known() && found.tier === world.tier)) return;
+      found = { tier: world.tier, screen: screenKey(), at: Date.now() };
+      keepOwn();
     },
     watch(dt) {
-      if (this.done || own.quality !== "auto" || this.skip-- > 0) return;
+      if (own.quality !== "auto" || this.skip-- > 0) return;
       this.sum += dt;
       if (this.times.push(dt) < 12 && this.sum < 0.8) return;
-      const typical = this.times.sort((a, b) => a - b)[this.times.length >> 1];
+      const typical = this.times.sort((a, b) => a - b)[this.times.length >> 1],
+        at = ORDER.indexOf(world.tier);
       this.times = [];
       this.sum = 0;
       if (this.before && typical > this.before * 0.88 && typical < 1 / 27) {
         // no faster after the step down: the display itself is the limit
         world.setTier(this.from);
-        this.done = true;
+        this.before = 0;
+        this.settle();
         return;
       }
       this.before = 0;
-      this.slow = typical > 1 / 40 ? this.slow + 1 : 0;
-      if (this.slow < (intro ? 1 : 5)) return;
-      this.slow = 0;
+      const slow = typical > 1 / 42;
+      this.slow = slow ? this.slow + 1 : 0;
+      this.fast = typical < 1 / 50 ? this.fast + 1 : 0;
+      if (intro) {
+        if (!slow) return;
+      } else if (this.fast > 5 && !this.done) {
+        // room for more? A level that failed before is not tried again
+        if (at < 1 || this.tried || known()) return this.settle();
+        this.tried = true;
+        this.fast = 0;
+        this.skip = 6;
+        world.setTier(ORDER[at - 1]);
+        return;
+      } else if (this.slow < (this.tried && !this.done ? 2 : 5)) return;
+      this.slow = this.fast = 0;
       this.skip = 4; // new buffers
-      const next = typical > 1 / 12 ? "low" : ORDER[ORDER.indexOf(world.tier) + 1];
-      if (next && next !== world.tier) {
+      // straight to the level that should fit, not one by one
+      const next = ORDER.slice(at + 1).find((t) => typical * (COST[t] / COST[world.tier]) < 1 / 50) || ORDER[ORDER.length - 1];
+      if (at >= 0 && next !== world.tier) {
         this.from = world.tier;
         this.before = typical;
+        this.tried = true;
+        this.done = false;
         world.setTier(next);
         return;
       }
       if (intro) return;
-      this.done = true;
-      if (typical > 1 / 14) note("這台電腦畫立體版有點吃力。", "改用原版", () => setVersion("classic", true));
+      if (!this.done && typical > 1 / 18) note("這台電腦畫立體版有點吃力。", "改用原版", () => setVersion("classic", true));
+      this.settle();
     },
   };
   pace.reset();
@@ -193,6 +211,18 @@
   // window -> picture: on upright screens the picture scrolls with the page
   const lift = () => (place.stacked ? scrollY : 0);
   let seenPad = 0;
+  // With 125 % scaling and the like, only the browser knows how many pixels the
+  // canvas really covers; one more or less would blur the whole picture.
+  const exact = new ResizeObserver(([entry]) => {
+    const box = entry.devicePixelContentBoxSize?.[0];
+    if (!box || entry.target !== canvas) return;
+    Object.assign(place, { pw: box.inlineSize, ph: box.blockSize });
+  });
+  function watchPixels() {
+    try {
+      exact.observe(canvas, { box: "device-pixel-content-box" });
+    } catch {} // Safari: the rounded size is right there
+  }
   const sizes = new ResizeObserver(() => measure(Math.abs(pad.clientWidth - seenPad) > 1 && ((seenPad = pad.clientWidth), true)));
   addEventListener("resize", () => running && measure());
   addEventListener("scroll", () => running && !place.stacked && measure(), { passive: true });
@@ -299,7 +329,7 @@
     return hand < 1 ? lerp(clockPhase(), 0, hand) : hand - 1;
   }
 
-  // ---- thermal camera -----------------------------------------------------------------------------------
+  // ---- the pointer over the scene -----------------------------------------------------------------------
   let over = false, // the pointer is on the scene, not on a control
     moved = 0,
     pointer = { x: 0, y: 0 };
@@ -312,7 +342,6 @@
     pointer.y = e.clientY + lift();
     moved = performance.now();
     over = !(e.target instanceof Element && e.target.closest(PRINT));
-    world.pointer(pointer.x, pointer.y);
     world.state.lookX = clamp((pointer.x / place.W) * 2 - 1, -1, 1);
     world.state.lookY = clamp((pointer.y / place.H) * 2 - 1, -1, 1);
   });
@@ -320,27 +349,7 @@
     over = false;
     if (running) world.state.lookX = world.state.lookY = 0;
   });
-  function setThermal(on, x, y) {
-    if (!running) return;
-    const b = thermal.getBoundingClientRect(),
-      L = world.lens;
-    if (L.full < 0.02 || L.full > 0.98) {
-      L.fx = x ?? b.left + b.width / 2;
-      L.fy = y ?? b.top + b.height / 2 + lift();
-    }
-    L.fullWant = on ? 1 : 0;
-    thermal.setAttribute("aria-pressed", String(on));
-    root.toggleAttribute("data-thermal", on);
-  }
-  const isThermal = () => root.hasAttribute("data-thermal");
-  thermal.addEventListener("click", () => setThermal(!isThermal()));
-  document.addEventListener("keydown", (e) => {
-    if (!running) return;
-    touched(e);
-    if (e.key.toLowerCase() !== "t" || e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
-    if ($("dialog").open || e.target.matches("input,select,textarea")) return;
-    setThermal(!isThermal(), over ? pointer.x : undefined, over ? pointer.y : undefined);
-  });
+  document.addEventListener("keydown", (e) => running && touched(e));
 
   // ---- turning the wheel by hand ------------------------------------------------------------------------------
   let grip = null;
@@ -617,16 +626,8 @@
       if (el.shift !== shift) el.style.setProperty("--shift", (el.shift = shift) + "px");
     }
   }
-  let degrees = null, // on the label
-    readAt = 0;
   function warm(dt, now) {
-    const L = world.lens,
-      full = isThermal(),
-      active = over && !grip?.moved && !held && !intro && now - moved < 3200;
-    L.enabled = own.lens;
-    L.want = active ? 1 : 0;
-    L.r = clamp(place.k * 3.5, 62, 104);
-    // the pointer is a heat source for the wheel
+    // the pointer warms the lamps of the wheel
     if (over && !intro && now - moved < 3200) {
       const p = world.onWheel(pointer.x, pointer.y),
         r = Math.hypot(p.x, p.y);
@@ -636,23 +637,6 @@
       pulse.t += dt / 0.6;
       if (pulse.t < 1) world.wheel.pulseAt(pulse.i, pulse.t, dt * 60);
       else pulse = null;
-    }
-    const read = L.value !== null && ((L.on > 0.5 && own.lens) || (full && active));
-    probe.classList.toggle("on", read);
-    if (!read) degrees = null;
-    else {
-      // calm digits on an even surface, but no delay over an edge
-      if (degrees === null || Math.abs(L.value - degrees) > 1.5 || now - readAt > 120) {
-        degrees = L.value;
-        readAt = now;
-      }
-      const text = degrees.toFixed(1).replace("-", "−");
-      if (probe.firstElementChild.textContent !== text) probe.firstElementChild.textContent = text;
-      const r = full ? 18 : L.r * 0.74,
-        top = L.y - lift(),
-        x = L.x + r + 96 > place.W ? L.x - r - 84 : L.x + r,
-        y = top + r + 34 > innerHeight ? top - r - 30 : top + r;
-      probe.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
     }
   }
   function hour(dt) {
@@ -673,16 +657,53 @@
       }
       world.setPhase(clamp(phase, 0, 2));
     }
-    const tone = isThermal() || phase > 0.6 ? "dark" : "light";
+    const tone = phase > 0.6 ? "dark" : "light";
     if (root.dataset.tone !== tone) root.dataset.tone = tone;
+  }
+  // ---- the glass controls ---------------------------------------------------------------------------------------------------------------
+  // The page lays them out and writes on them, the picture draws the glass: see
+  // glass.js. Read once per frame, so the panes follow every move of the page.
+  const header = document.querySelector("header"),
+    [gear, uiSwitch, picker3D] = [".settings-btn", ".ui-switch", ".scene-picker"].map((s) => header.querySelector(s)),
+    chosen = [uiSwitch.querySelector('[value="3d"]').parentElement, header.querySelector(".scene-drop i")];
+  const pane = { panes: [], drops: [], show: 0, join: 0, dark: 0, t: 0, x: null, vx: 0 };
+  const boxOf = (el, grow = 1) => {
+    const r = el.getBoundingClientRect(),
+      half = r.width / 2;
+    return { x: r.left + half, y: r.top + r.height / 2 + lift(), w: half * grow, h: r.height / 2 };
+  };
+  function glaze(dt) {
+    const still = reduce.matches,
+      live = root.dataset.stage === "live" || "again" in root.dataset ? 1 : 0;
+    pane.t = still ? live : clamp(pane.t + (live ? dt : -dt) / 0.95, 0, 1);
+    pane.show = 1 - (1 - pane.t) ** 3;
+    // they arrive as one body of water and draw apart
+    const apart = smooth(0.05, 1, pane.t);
+    pane.join = 34 * (1 - apart);
+    pane.panes = [uiSwitch, gear, picker3D].map((el) => boxOf(el, lerp(0.72, 1, apart)));
+    pane.drops = chosen.map((el) => boxOf(el, lerp(0.6, 1, apart)));
+    if (gear.getAttribute("aria-expanded") === "true") pane.drops.push(boxOf(gear));
+    // a drop that hurries along becomes long and thin
+    const d = pane.drops[1],
+      v = pane.x === null || still ? 0 : clamp((d.x - pane.x) / Math.max(dt, 0.004), -900, 900);
+    pane.x = d.x;
+    pane.vx += (v - pane.vx) * (1 - Math.exp(-dt * 16));
+    const long = Math.abs(pane.vx) / 900;
+    d.w += 13 * long;
+    d.h -= 3.5 * long;
+    d.x -= Math.sign(pane.vx) * 7 * long;
+    const dark = root.dataset.tone === "dark" ? 1 : 0;
+    pane.dark = still ? dark : clamp(pane.dark + Math.sign(dark - pane.dark) * dt * 3.4, 0, 1);
+    if (Math.abs(dark - pane.dark) < 0.02) pane.dark = dark;
+    world.state.panes = pane;
+    pane.print = [...pane.panes, ...pane.drops].map((b) => Math.round(b.x * 4) + " " + Math.round(b.y * 4)).join() + pane.dark + pane.show;
   }
   // Without motion there is nothing to redraw until something changes.
   let print = "",
     quiet = 0;
-  function changed(now) {
+  function changed() {
     if (!reduce.matches) return true;
-    const L = world.lens,
-      s = [phase, rotation, blurPct, placeName, place.W, place.H, place.hy, shown.ey, shown.er, current, world.tier, L.full, own.lens, slots.length, TETRA.radius, TETRA.mode, over && now - moved < 3400 && (L.x + "," + L.y + "," + L.on)].join();
+    const s = [phase, rotation, blurPct, placeName, place.W, place.H, place.pw, place.hy, shown.ey, shown.er, current, world.tier, slots.length, TETRA.radius, TETRA.mode, pane.print].join();
     quiet = s === print ? quiet + 1 : 0;
     print = s;
     return quiet < 12 || quiet % 40 === 0;
@@ -714,7 +735,8 @@
     world.state.rotation = rotation;
     world.state.active = current;
     warm(dt, now);
-    if (changed(now)) world.frame(dt);
+    glaze(dt);
+    if (changed()) world.frame(dt);
     dress(dt);
   }
 
@@ -775,12 +797,14 @@
     target = current;
     said = null;
     placeName = null;
+    Object.assign(pane, { t: again ? 1 : 0, x: null, vx: 0, dark: phase > 0.6 ? 1 : 0 });
     try {
       sessionStorage.setItem("hubEntered", "1");
     } catch {}
     begin(!again);
     preview();
     for (const el of [pad, stage, pad.parentElement]) sizes.observe(el);
+    watchPixels();
     pace.reset();
     awake = last = performance.now();
     step(0.016, last); // uploads everything while the canvas is still hidden
@@ -796,13 +820,12 @@
     running = false;
     root.dataset.again = "";
     cancelAnimationFrame(raf);
-    setThermalOff();
     sizes.disconnect();
+    exact.disconnect();
     view = null;
     intro = grip = held = pulse = null;
     hoveredCar = null;
     document.body.classList.remove("grabbing");
-    probe.classList.remove("on");
     rotation = -mod(-(goal ?? rotation), TAU);
     goal = null;
     cars.style.removeProperty("--d");
@@ -810,11 +833,6 @@
     size = 0;
     for (const c of cars.children) c.style.transform = c.lastElementChild.style.width = "";
     $("name").classList.remove("cooling", "long");
-  }
-  function setThermalOff() {
-    world.lens.fullWant = world.lens.full = 0;
-    thermal.setAttribute("aria-pressed", "false");
-    root.removeAttribute("data-thermal");
   }
   document.addEventListener("visibilitychange", () => (last = performance.now()));
   document.fonts?.ready.then(() => running && measure(false));

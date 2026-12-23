@@ -143,7 +143,7 @@
       <canvas id="world"></canvas>
     </div>
     <div class="only-3d" id="boot" aria-hidden="true">
-      <img src="assets/hub-mark.png" alt="" />
+      <img src="assets/delta-mark.svg" alt="" />
     </div>
     <div class="sky dusk"></div>
     <div class="sky night"></div>
@@ -259,14 +259,6 @@
           </div>
         </div>
         <div class="settings-group only-3d side-by-side">
-          <h2 id="lens-title">熱像鏡頭</h2>
-          <div class="backdrop-picker pair-picker" role="radiogroup" aria-labelledby="lens-title">
-            <label title="Thermal lens at the pointer"
-              ><input type="radio" name="lens" value="on" /><span>跟隨游標</span></label
-            ><label title="No thermal lens"
-              ><input type="radio" name="lens" value="off" /><span>關閉</span></label
-            >
-          </div>
           <h2 id="quality-title">畫質</h2>
           <div class="backdrop-picker quality-picker" role="radiogroup" aria-labelledby="quality-title">
             <label title="Adapts to the frame rate"
@@ -367,11 +359,6 @@
               >Drag the wheel or use ← → · Hover a cabin to pause</span
             ><span class="guide only-3d for-touch"
               >Drag the wheel · Tap a cabin</span
-            ><span class="only-3d" id="heat-scale" aria-hidden="true"
-              ><i></i><b style="left: 12%">0</b><b style="left: 28.6%">20</b
-              ><b style="left: 45.2%">40</b><b style="left: 61.8%">60</b
-              ><b style="left: 78.4%">80</b><b style="left: 95%">100 °C</b
-              ><em>simulated</em></span
             ><span id="groups"></span>
           </div>
         </section>
@@ -400,15 +387,7 @@
               >Open tool ↗</a
             ><a id="share" target="_blank" rel="noopener noreferrer" hidden
               >Publish to team</a
-            ><button
-              class="only-3d"
-              id="thermal"
-              type="button"
-              aria-pressed="false"
-              title="Show the whole scene through a thermal camera (T)"
             >
-              <i aria-hidden="true"></i>Thermal view<kbd>T</kbd>
-            </button>
           </div>
         </section>
       </div>
@@ -450,7 +429,6 @@
         </footer>
       </form>
     </dialog>
-    <div class="only-3d" id="probe" aria-hidden="true"><b></b>°C</div>
     <div id="note" role="status" lang="zh-Hant" hidden></div>
     <script src="assets/tetra.js?v=__V__"></script>
     <script src="catalog.js?v=__V__"></script>

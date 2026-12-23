@@ -146,7 +146,6 @@
         c: steel,
         r: 0.34,
         m: 0.25,
-        t: 27,
       })
       .geometry();
     class Struts {
@@ -179,9 +178,15 @@
         });
         g.setAttribute("aInst", new THREE.InstancedBufferAttribute(inst, 4));
         mesh.frustumCulled = false;
+        mesh.onBeforeRender = (r, scene, camera) => (strutMat.userData.u.uPx.value = pixels(r, camera));
         return mesh;
       }
     }
+    // height of one unit, one unit away from the camera, in pixels of the target
+    const pixels = (renderer, camera) => {
+      const t = renderer.getRenderTarget();
+      return camera.projectionMatrix.elements[5] * 0.5 * (t ? t.height : renderer.domElement.height);
+    };
     const at = (r, a, z = 0) => [r * Math.sin(a), r * Math.cos(a), z]; // clockwise from 12
 
     // ---- LED strings -----------------------------------------------------------------
@@ -264,9 +269,7 @@
         }`,
     );
     const measure = (material) => (renderer, scene, camera) => {
-      const t = renderer.getRenderTarget();
-      material.uniforms.uPx.value =
-        camera.projectionMatrix.elements[5] * 0.5 * (t ? t.height : renderer.domElement.height);
+      material.uniforms.uPx.value = pixels(renderer, camera);
       material.uniformsNeedUpdate = true;
     };
     function points(list, material = ledMat) {
@@ -419,14 +422,14 @@
       ];
       return [
         lathe(p, 72, 0.6),
-        { c: "#dfe7ec", r: 0.3, m: 0.55, x: TEX.plain, t: 31 },
+        { c: "#dfe7ec", r: 0.3, m: 0.55, x: TEX.plain },
         { p: [0, 0, z], r: [flip ? -Math.PI / 2 : Math.PI / 2, 0, 0] },
       ];
     };
     const spin = new Parts().add(...flange(FLANGE_Z, false)).add(...flange(-FLANGE_Z, true));
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2;
-      spin.add(cyl(0.045, 0.06, 6, 0.012), { c: "#8fa3b0", r: 0.3, m: 0.9, t: 31 }, {
+      spin.add(cyl(0.045, 0.06, 6, 0.012), { c: "#8fa3b0", r: 0.3, m: 0.9 }, {
         p: at(2.7, a, FLANGE_Z + 0.155),
         r: [Math.PI / 2, 0, 0],
       });
@@ -439,7 +442,7 @@
         ],
         64,
       ),
-      { c: "#b9c7d0", r: 0.4, m: 0.5, t: 31, ao: 0.6 },
+      { c: "#b9c7d0", r: 0.4, m: 0.5, ao: 0.6 },
       { r: [Math.PI / 2, 0, 0] },
     );
     const flanges = spin.mesh(solid, false);
@@ -470,17 +473,17 @@
           vec3 brand = uMode == 0 ? vec3(0.75, 0.9, 1.0) : brandLoop(uMode == 1 ? q - uTime * 0.045 + 0.15 : floor(uTime / 3.2) * 0.25);
           vec3 c = mix(day, lamp, clamp(uLed * 0.72, 0.0, 0.9) * uOn);
           c = mix(c, c * mix(vec3(1.0), brand, 0.55) + brand * 0.18 * uLed, edge * edge * uOn);
-          gl_FragColor = vec4(c, (34.0 + 6.0 * uOn - 4.0 * edge + 20.0) / 140.0);
+          gl_FragColor = vec4(c, 1.0);
         }`,
     });
     const R_BOWL = 2.34;
     const bowlMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(R_BOWL, 56, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)
+      new THREE.SphereGeometry(R_BOWL, 112, 32, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)
         .rotateX(Math.PI / 2), // closed side at -Z, opening at +Z
       bowlIn,
     );
     // lit collar from the bowl to the front flange: the inside of the hub
-    const collar = new THREE.CylinderGeometry(2.42, R_BOWL, FLANGE_Z, 56, 1, true);
+    const collar = new THREE.CylinderGeometry(2.42, R_BOWL, FLANGE_Z, 112, 1, true);
     collar.rotateX(Math.PI / 2).translate(0, 0, FLANGE_Z / 2);
     bowl.add(bowlMesh, new THREE.Mesh(collar, bowlIn));
     const shell = new Parts();
@@ -500,7 +503,7 @@
         72,
         0.75,
       ),
-      { c: "#eef3f6", r: 0.22, m: 0.75, t: 33 },
+      { c: "#eef3f6", r: 0.22, m: 0.75 },
       { r: [Math.PI / 2, 0, 0], p: [0, 0, 0.02] },
     );
     bowl.add(shell.mesh(solid, false));
@@ -537,23 +540,9 @@
     const T3 = window.DeltaTetra;
     let tetraMeshes = [],
       tetraMats = null;
-    const withHeat = (mat, celsius, key) => {
-      const base = mat.onBeforeCompile;
-      mat.onBeforeCompile = (s, r) => {
-        base?.call(mat, s, r);
-        s.fragmentShader = s.fragmentShader.replace(
-          "#include <dithering_fragment>",
-          `gl_FragColor.a = ${TW.unitT(celsius).toFixed(4)};`,
-        );
-      };
-      mat.customProgramCacheKey = () => key;
-      return mat;
-    };
     function setTetraRadius(r) {
       if (!tetraMats) {
         tetraMats = T3.makeMaterials(THREE, tetraU);
-        withHeat(tetraMats.face, 52, "tw-tetra-face");
-        withHeat(tetraMats.edge, 50, "tw-tetra-edge");
       }
       tetraMeshes.forEach((m) => {
         tetra.remove(m);
@@ -577,11 +566,11 @@
     const fixed = new Parts();
     const deckTop = 1.02 - HUB_Y;
     fixed
-      .add(cyl(1.15, 2.1, 40, 0.06, 0.95), { c: "#cfd9e0", r: 0.35, m: 0.6, t: 34 }, {
+      .add(cyl(1.15, 2.1, 40, 0.06, 0.95), { c: "#cfd9e0", r: 0.35, m: 0.6 }, {
         p: [0, 0, -3.45], // ends behind the bowl
         r: [-Math.PI / 2, 0, 0],
       })
-      .add(cyl(1.5, 0.42, 48, 0.08), { c: "#f1f5f8", r: 0.3, m: 0.3, t: 33 }, {
+      .add(cyl(1.5, 0.42, 48, 0.08), { c: "#f1f5f8", r: 0.3, m: 0.3 }, {
         p: [0, 0, -4.45],
         r: [Math.PI / 2, 0, 0],
       });
@@ -600,10 +589,10 @@
       );
       fixed.add(
         lathe(profile, 28, 2),
-        { c: "#f4f7f9", r: 0.32, m: 0.1, t: 27, ao: (x, y) => TW.lerp(0.72, 1, TW.smooth(deckTop, deckTop + 3, y)) },
+        { c: "#f4f7f9", r: 0.32, m: 0.1, ao: (x, y) => TW.lerp(0.72, 1, TW.smooth(deckTop, deckTop + 3, y)) },
         new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new V3(1, 1, 1)),
       );
-      fixed.add(cyl(0.95, 0.5, 32, 0.08, 0.7), { c: "#c3ced6", r: 0.5, m: 0.4, t: 25 }, {
+      fixed.add(cyl(0.95, 0.5, 32, 0.08, 0.7), { c: "#c3ced6", r: 0.5, m: 0.4 }, {
         p: [b.x, deckTop + 0.2, b.z],
       });
     };
@@ -616,16 +605,16 @@
       deckD = deckF - deckB,
       deckZ = (deckF + deckB) / 2;
     fixed
-      .add(box(deckW, 0.34, deckD, 0.05), { c: "#a8967f", r: 0.78, m: 0, t: 22, x: TEX.brushX }, {
+      .add(box(deckW, 0.34, deckD, 0.05), { c: "#a8967f", r: 0.78, m: 0, x: TEX.brushX }, {
         p: [0, deckTop - 0.17, deckZ],
       })
-      .add(box(deckW + 0.5, 0.42, deckD + 0.5, 0.06), { c: "#e9eef1", r: 0.5, m: 0.05, t: 22 }, {
+      .add(box(deckW + 0.5, 0.42, deckD + 0.5, 0.06), { c: "#e9eef1", r: 0.5, m: 0.05 }, {
         p: [0, deckTop - 0.5, deckZ],
       });
     const pier = new Parts(); // stands in the water; on the plaza a podium takes its place
     for (let i = -7; i <= 7; i++)
       for (const z of [deckF - 0.6, deckF - 4.6])
-        pier.add(cyl(0.2, 0.9, 12, 0.02), { c: "#5d7180", r: 0.7, m: 0.1, t: 19, ao: 0.6 }, {
+        pier.add(cyl(0.2, 0.9, 12, 0.02), { c: "#5d7180", r: 0.7, m: 0.1, ao: 0.6 }, {
           p: [i * 2.26, 0.2 - HUB_Y, z],
         });
     const piles = pier.mesh(solid, false);
@@ -633,13 +622,13 @@
     group.add(piles);
     // boarding steps under the lowest cabin
     fixed
-      .add(box(6.4, 0.16, 2.6, 0.04), { c: "#f2f5f7", r: 0.45, m: 0, t: 23 }, { p: [0, deckTop + 0.08, 0] })
-      .add(box(5.4, 0.14, 1.9, 0.04), { c: "#ffffff", r: 0.4, m: 0, t: 23 }, { p: [0, deckTop + 0.23, 0] });
+      .add(box(6.4, 0.16, 2.6, 0.04), { c: "#f2f5f7", r: 0.45, m: 0 }, { p: [0, deckTop + 0.08, 0] })
+      .add(box(5.4, 0.14, 1.9, 0.04), { c: "#ffffff", r: 0.4, m: 0 }, { p: [0, deckTop + 0.23, 0] });
     // ticket pavilion on the left and planters, for scale
     fixed
-      .add(box(3.4, 0.14, 2.2, 0.06), { c: "#f7fafb", r: 0.35, m: 0, t: 24 }, { p: [-12.6, deckTop + 1.62, -1.4] })
-      .add(box(2.7, 1.5, 1.6, 0.04), { c: "#4d6d80", r: 0.16, m: 0.2, t: 25 }, { p: [-12.6, deckTop + 0.8, -1.5] })
-      .add(box(2.75, 0.5, 1.64, 0.04), { c: "#eef3f6", r: 0.5, m: 0, t: 24 }, { p: [-12.6, deckTop + 0.3, -1.5] });
+      .add(box(3.4, 0.14, 2.2, 0.06), { c: "#f7fafb", r: 0.35, m: 0 }, { p: [-12.6, deckTop + 1.62, -1.4] })
+      .add(box(2.7, 1.5, 1.6, 0.04), { c: "#4d6d80", r: 0.16, m: 0.2 }, { p: [-12.6, deckTop + 0.8, -1.5] })
+      .add(box(2.75, 0.5, 1.64, 0.04), { c: "#eef3f6", r: 0.5, m: 0 }, { p: [-12.6, deckTop + 0.3, -1.5] });
     const rnd = TW.random(21);
     for (const [x, z] of [
       [-9.4, 2.6],
@@ -649,11 +638,11 @@
       [14.6, -3.8],
       [-14.9, -5.2],
     ]) {
-      fixed.add(box(1.3, 0.34, 0.7, 0.05), { c: "#dfe6ea", r: 0.7, m: 0, t: 22 }, { p: [x, deckTop + 0.17, z] });
+      fixed.add(box(1.3, 0.34, 0.7, 0.05), { c: "#dfe6ea", r: 0.7, m: 0 }, { p: [x, deckTop + 0.17, z] });
       for (let i = 0; i < 5; i++)
         fixed.add(
           new THREE.IcosahedronGeometry(0.22 + rnd() * 0.16, 1),
-          { c: ["#4f8a4a", "#6aa053", "#3f7a4c"][i % 3], r: 0.95, m: 0, t: 21, x: TEX.foam, ao: 0.85 },
+          { c: ["#4f8a4a", "#6aa053", "#3f7a4c"][i % 3], r: 0.95, m: 0, x: TEX.foam, ao: 0.85 },
           { p: [x + (i - 2) * 0.24, deckTop + 0.46 + rnd() * 0.1, z + (rnd() - 0.5) * 0.25] },
         );
     }
@@ -716,10 +705,10 @@
 
     // visitors: a few figures give the wheel its size
     const person = new Parts()
-      .add(new THREE.CapsuleGeometry(0.085, 0.24, 3, 8), { c: "#ffffff", r: 0.85, m: 0, t: 33 }, { p: [0, 0.4, 0] })
-      .add(new THREE.CapsuleGeometry(0.045, 0.2, 2, 6), { c: "#39434d", r: 0.9, m: 0, t: 31 }, { p: [-0.045, 0.13, 0] })
-      .add(new THREE.CapsuleGeometry(0.045, 0.2, 2, 6), { c: "#39434d", r: 0.9, m: 0, t: 31 }, { p: [0.045, 0.13, 0] })
-      .add(new THREE.SphereGeometry(0.075, 10, 8), { c: "#d9a988", r: 0.8, m: 0, t: 36 }, { p: [0, 0.68, 0] })
+      .add(new THREE.CapsuleGeometry(0.085, 0.24, 3, 8), { c: "#ffffff", r: 0.85, m: 0 }, { p: [0, 0.4, 0] })
+      .add(new THREE.CapsuleGeometry(0.045, 0.2, 2, 6), { c: "#39434d", r: 0.9, m: 0 }, { p: [-0.045, 0.13, 0] })
+      .add(new THREE.CapsuleGeometry(0.045, 0.2, 2, 6), { c: "#39434d", r: 0.9, m: 0 }, { p: [0.045, 0.13, 0] })
+      .add(new THREE.SphereGeometry(0.075, 10, 8), { c: "#d9a988", r: 0.8, m: 0 }, { p: [0, 0.68, 0] })
       .geometry();
     const crowd = [];
     const shirts = ["#2f7fc1", "#e8edf0", "#e2a13b", "#3f9a8f", "#7a5aa8", "#c9d4db", "#4c5b69"];
@@ -747,7 +736,7 @@
       shellProfile.push([Math.sqrt(Math.max(0, (R_GLOBE + 0.02) ** 2 - y * y)), y]);
     }
     body
-      .add(lathe(shellProfile, 48, 2), { c: "#eef5f8", r: 0.28, m: 0, e: 0.34, t: 27 })
+      .add(lathe(shellProfile, 48, 2), { c: "#eef5f8", r: 0.28, m: 0, e: 0.34 })
       .add(
         lathe(
           [
@@ -765,7 +754,7 @@
           48,
           0.5,
         ),
-        { c: "#dde6ec", r: 0.3, m: 0.45, t: 28, ao: (x, y, z) => (Math.hypot(x, z) > 1.05 && y < -1.12 ? 0.75 : 1) },
+        { c: "#dde6ec", r: 0.3, m: 0.45, ao: (x, y, z) => (Math.hypot(x, z) > 1.05 && y < -1.12 ? 0.75 : 1) },
       )
       .add(
         lathe(
@@ -778,22 +767,22 @@
           32,
           0.8,
         ),
-        { c: "#eef5f8", r: 0.28, m: 0, e: 0.3, t: 27 },
+        { c: "#eef5f8", r: 0.28, m: 0, e: 0.3 },
       )
-      .add(new THREE.TorusGeometry(1.655, 0.026, 6, 60), { c: "#cfeeff", r: 0.4, m: 0, e: 2.4, t: 30 }, {
+      .add(new THREE.TorusGeometry(1.655, 0.026, 6, 60), { c: "#cfeeff", r: 0.4, m: 0, e: 2.4 }, {
         p: [0, -1.12, 0],
         r: [Math.PI / 2, 0, 0],
       });
     const bodies = new THREE.InstancedMesh(body.geometry(), cabinMat, MAX);
-    const frame = new Parts().add(ring(R_RING, 0.085, 72, 10), { c: steel, r: 0.3, m: 0.4, t: 27 });
+    const frame = new Parts().add(ring(R_RING, 0.085, 72, 10), { c: steel, r: 0.3, m: 0.4 });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      frame.add(box(0.2, 0.17, 0.3, 0.03), { c: "#8b9fac", r: 0.4, m: 0.7, t: 30 }, {
+      frame.add(box(0.2, 0.17, 0.3, 0.03), { c: "#8b9fac", r: 0.4, m: 0.7 }, {
         p: [Math.cos(a) * 2.2, Math.sin(a) * 2.2, 0],
         r: [0, 0, a],
       });
     }
-    frame.add(box(0.3, 0.62, 1.16, 0.05), { c: "#ccd7de", r: 0.35, m: 0.5, t: 28 }, { p: [0, -R_RING - 0.04, 0] });
+    frame.add(box(0.3, 0.62, 1.16, 0.05), { c: "#ccd7de", r: 0.35, m: 0.5 }, { p: [0, -R_RING - 0.04, 0] });
     const frames = new THREE.InstancedMesh(frame.geometry(), solid, MAX);
     bodies.frustumCulled = frames.frustumCulled = false;
     group.add(bodies, frames);
@@ -802,7 +791,6 @@
     const glassU = {
       ...sky.U,
       uLed: ledU.uLed,
-      uInner: { value: new Float32Array(MAX) }, // warmth of the exhibit inside
       uActiveCabin: { value: 0 },
       uHover: { value: new Float32Array(MAX) },
     };
@@ -869,38 +857,11 @@
       blendSrcAlpha: THREE.ZeroFactor,
       blendDstAlpha: THREE.OneFactor,
     });
-    // Glass is opaque in the infrared: a second draw writes its own temperature.
-    const glassHeat = new THREE.ShaderMaterial({
-      uniforms: glassU,
-      vertexShader: glassVert,
-      fragmentShader: /* glsl */ `
-        uniform float uInner[${MAX}];
-        varying vec3 vN;
-        varying vec3 vW;
-        varying vec3 vL;
-        flat varying int vI;
-        void main() {
-          vec3 v = normalize(cameraPosition - vW);
-          float c = clamp(dot(normalize(vN), v), 0.0, 1.0);
-          float t = 19.0 + uInner[vI] * pow(c, 2.4) * (0.75 + 0.25 * smoothstep(-1.4, 1.6, vL.y));
-          gl_FragColor = vec4(0.0, 0.0, 0.0, clamp((t + 20.0) / 140.0, 0.0, 1.0));
-        }`,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.ZeroFactor,
-      blendDst: THREE.OneFactor,
-      blendSrcAlpha: THREE.OneFactor,
-      blendDstAlpha: THREE.ZeroFactor,
-    });
-    const globeGeo = new THREE.SphereGeometry(R_GLOBE, 48, 32, 0, Math.PI * 2, 0, 2.23);
-    const globes = new THREE.InstancedMesh(globeGeo, glassMat, MAX),
-      warmth = new THREE.InstancedMesh(globeGeo, glassHeat, MAX);
-    warmth.instanceMatrix = globes.instanceMatrix;
-    globes.frustumCulled = warmth.frustumCulled = false;
-    warmth.renderOrder = 1;
+    const globeGeo = new THREE.SphereGeometry(R_GLOBE, 72, 48, 0, Math.PI * 2, 0, 2.23);
+    const globes = new THREE.InstancedMesh(globeGeo, glassMat, MAX);
+    globes.frustumCulled = false;
     globes.renderOrder = 2;
-    glassGroup.add(warmth, globes);
+    glassGroup.add(globes);
 
     const cabins = Array.from({ length: MAX }, () => ({
       center: new V3(),
@@ -925,7 +886,7 @@
     const opt = { period: 50, mode: 1 };
 
     function update(dt, s) {
-      // s: rotation (clockwise, rad), build 0..1, moving (reduced motion = false), active, inner[]
+      // s: rotation (clockwise, rad), build 0..1, moving (reduced motion = false), active
       rotor.rotation.z = -s.rotation;
       const step = s.rotation - lastRotation,
         omega = dt > 0 && Math.abs(step) < 1 ? step / dt : 0,
@@ -958,7 +919,6 @@
         M.compose(c.center, Q.setFromAxisAngle(Z, -a), S3);
         frames.setMatrixAt(i, M);
         glassU.uHover.value[i] = c.hover;
-        glassU.uInner.value[i] = i < count ? (s.inner?.[i] ?? 8) : 0;
       }
       bodies.instanceMatrix.needsUpdate = frames.instanceMatrix.needsUpdate = true;
       globes.instanceMatrix.needsUpdate = true;
